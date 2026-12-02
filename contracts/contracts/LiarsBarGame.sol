@@ -165,15 +165,17 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         if (g.state != GameState.Challenging) revert NotInCorrectPhase();
         require(_isParticipant(gameId, msg.sender), "Not a participant");
 
-        // Verify proof
+        // Verify proof and decode verified cleartext from abiEncodedClearValues
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = g.pendingChallengeHandle;
         FHE.checkSignatures(handles, abiEncodedClearValues, decryptionProof);
+        bool verifiedAllValid = abi.decode(abiEncodedClearValues, (bool));
+        require(verifiedAllValid == allValid, "Cleartext mismatch");
 
         address accuser = g.players[g.currentTurnIndex].addr;
         address accused = g.lastClaimant;
 
-        if (allValid) {
+        if (verifiedAllValid) {
             g.pendingSpinner = accuser;
             emit ChallengeResolved(gameId, false, accuser);
         } else {
@@ -205,18 +207,24 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = g.pendingSpinHandle;
         FHE.checkSignatures(handles, abiEncodedClearValues, decryptionProof);
+        bool verifiedFired = abi.decode(abiEncodedClearValues, (bool));
+        require(verifiedFired == fired, "Cleartext mismatch");
 
         address spinner = g.pendingSpinner;
-        emit SpinResult(gameId, spinner, fired);
+        emit SpinResult(gameId, spinner, verifiedFired);
 
-        if (fired) {
+        if (verifiedFired) {
+            g.pendingSpinHandle = bytes32(0);
+            g.pendingIsDoubleSpin = false;
             _eliminatePlayer(gameId, spinner);
         } else if (g.pendingIsDoubleSpin && revolver.getPendingDoubleHandle(gameId) != bytes32(0)) {
-            // First chamber safe — wait for second
+            // First chamber safe — advance to second chamber and clear double-spin flag
             bytes32 doubleHandle = revolver.getPendingDoubleHandle(gameId);
+            g.pendingIsDoubleSpin = false;
             g.pendingSpinHandle = doubleHandle;
             emit SpinTriggered(gameId, spinner, true);
         } else {
+            g.pendingSpinHandle = bytes32(0);
             _startRound(gameId);
         }
     }
@@ -232,16 +240,21 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     ) external {
         Game storage g = games[gameId];
         if (g.state != GameState.Spinning) revert NotInCorrectPhase();
+        require(_isParticipant(gameId, msg.sender), "Not participant");
 
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = g.pendingSpinHandle;
         FHE.checkSignatures(handles, abiEncodedClearValues, decryptionProof);
+        bool verifiedFired = abi.decode(abiEncodedClearValues, (bool));
+        require(verifiedFired == fired, "Cleartext mismatch");
 
+        g.pendingSpinHandle = bytes32(0);
+        g.pendingIsDoubleSpin = false;
         revolver.verifyAndFinalizeDoubleSpin(gameId, g.pendingSpinner);
         address spinner = g.pendingSpinner;
-        emit SpinResult(gameId, spinner, fired);
+        emit SpinResult(gameId, spinner, verifiedFired);
 
-        if (fired) {
+        if (verifiedFired) {
             _eliminatePlayer(gameId, spinner);
         } else {
             _startRound(gameId);

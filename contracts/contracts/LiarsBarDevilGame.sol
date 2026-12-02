@@ -138,10 +138,12 @@ contract LiarsBarDevilGame is ZamaEthereumConfig {
         require(g.state == GameState.Challenging && _isParticipant(gameId, msg.sender), "Invalid");
         bytes32[] memory h = new bytes32[](1); h[0] = g.pendingChallengeHandle;
         FHE.checkSignatures(h, abiEncoded, proof);
+        bool verifiedAllValid = abi.decode(abiEncoded, (bool));
+        require(verifiedAllValid == allValid, "Cleartext mismatch");
         g.pendingChallengeHandle = bytes32(0);
         g.turnDeadline = block.timestamp + TURN_TIMEOUT;
 
-        if (allValid) {
+        if (verifiedAllValid) {
             // Accuser was wrong — accuser spins
             g.pendingSpinner = g.players[g.currentTurnIndex].addr;
             g.state = GameState.Spinning;
@@ -187,17 +189,22 @@ contract LiarsBarDevilGame is ZamaEthereumConfig {
         if (g.state == GameState.Spinning) {
             bytes32[] memory h = new bytes32[](1); h[0] = g.pendingSpinHandle;
             FHE.checkSignatures(h, abiEncoded, proof);
-            emit SpinResult(gameId, g.pendingSpinner, fired);
-            if (fired) _eliminatePlayer(gameId, g.pendingSpinner);
+            bool verifiedFired = abi.decode(abiEncoded, (bool));
+            require(verifiedFired == fired, "Cleartext mismatch");
+            g.pendingSpinHandle = bytes32(0);
+            emit SpinResult(gameId, g.pendingSpinner, verifiedFired);
+            if (verifiedFired) _eliminatePlayer(gameId, g.pendingSpinner);
             else _startRound(gameId);
         } else {
             // MultiSpinning — caller must be one of the pending spinners
             require(multiSpinHandles[gameId][msg.sender] != bytes32(0), "Not a spinner");
             bytes32[] memory h = new bytes32[](1); h[0] = multiSpinHandles[gameId][msg.sender];
             FHE.checkSignatures(h, abiEncoded, proof);
+            bool verifiedFired = abi.decode(abiEncoded, (bool));
+            require(verifiedFired == fired, "Cleartext mismatch");
             delete multiSpinHandles[gameId][msg.sender];
-            emit SpinResult(gameId, msg.sender, fired);
-            if (fired) _eliminatePlayerNoRound(gameId, msg.sender);
+            emit SpinResult(gameId, msg.sender, verifiedFired);
+            if (verifiedFired) _eliminatePlayerNoRound(gameId, msg.sender);
             if (g.state == GameState.GameOver) return;
             g.spinsResolved++;
             if (g.spinsResolved >= g.pendingSpinners.length) {

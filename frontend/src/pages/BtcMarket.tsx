@@ -76,7 +76,6 @@ export default function BtcMarket() {
     startPrice: bigint; endPrice: bigint; finalized: boolean; result: number; betCount: bigint;
   } | null>(null);
   const [userBet, setUserBet] = useState<{ exists: boolean; points: bigint; claimed: boolean; claimOpen: boolean } | null>(null);
-  const [betHandle, setBetHandle] = useState<`0x${string}` | null>(null);
   const [userPoints, setUserPoints] = useState<bigint>(0n);
 
   // ── Price feed ──────────────────────────────────────────────────────────────
@@ -123,10 +122,7 @@ export default function BtcMarket() {
         setUserBet({ exists: bet[0], points: bet[1], claimed: bet[2], claimOpen: bet[3] });
 
         if (bet[0]) {
-          const h = await publicClient.readContract({
-            address: BTC_MARKET_ADDRESS, abi: BTC_MARKET_ABI, functionName: 'getBetHandle', args: [cur, address as `0x${string}`],
-          }) as `0x${string}`;
-          setBetHandle(h);
+          // Bet exists on-chain
         }
       }
     } catch {}

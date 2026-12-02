@@ -34,13 +34,33 @@ export function useChallenge() {
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
         if (attempt > 0) await new Promise(r => setTimeout(r, 3000 * attempt));
+        const ZERO = '0x0000000000000000000000000000000000000000000000000000000000000000';
+
+        // Step 0 (Chaos mode only): Reveal the played card on-chain first via publishCardReveal
+        if (gameMode === 'chaos') {
+          const revealHandle = await publicClient.readContract({
+            address: contractAddr, abi, functionName: 'getPendingRevealHandle', args: [BigInt(gameId)],
+          }) as `0x${string}`;
+          if (revealHandle && revealHandle !== ZERO) {
+            const revealRes = await decryptPublicValues.mutateAsync([revealHandle]);
+            const cardValue = Number(revealRes.clearValues[revealHandle]);
+            setRevealedCards([cardValue]);
+            const revealHash = await writeContractAsync({
+              address: contractAddr, abi,
+              functionName: 'publishCardReveal',
+              args: [BigInt(gameId), cardValue, revealRes.abiEncodedClearValues, revealRes.decryptionProof],
+              ...(await gasFor('publishCardReveal', publicClient)),
+            });
+            await publicClient.waitForTransactionReceipt({ hash: revealHash });
+            wsNotify();
+          }
+        }
 
         // Step 1: Get challenge handle from contract
         const challengeHandle = await publicClient.readContract({
           address: contractAddr, abi, functionName: 'getPendingChallengeHandle', args: [BigInt(gameId)],
         }) as `0x${string}`;
 
-        const ZERO = '0x0000000000000000000000000000000000000000000000000000000000000000';
         if (!challengeHandle || challengeHandle === ZERO) { setResolving(false); return; }
 
         // Step 2: Public decrypt via @zama-fhe/react-sdk (no signature needed)
@@ -48,30 +68,33 @@ export function useChallenge() {
         const allValid = Boolean(results.clearValues[challengeHandle]);
 
         // Step 3: Submit proof on-chain
-        await writeContractAsync({
+        const challengeHash = await writeContractAsync({
           address: contractAddr, abi,
           functionName: 'publishChallengeResult',
           args: [BigInt(gameId), allValid, results.abiEncodedClearValues, results.decryptionProof],
           ...(await gasFor('publishChallengeResult', publicClient)),
         });
+        await publicClient.waitForTransactionReceipt({ hash: challengeHash });
         wsNotify();
 
-        // Step 4: Decrypt played cards client-side — no on-chain tx, purely for display.
+        // Step 4: Decrypt played cards client-side (Basic/Devil) — no on-chain tx, purely for display.
         // revealHandles were set by callLiar (deck.revealCards → makePubliclyDecryptable).
-        try {
-          const handles = await publicClient.readContract({
-            address: contractAddr, abi,
-            functionName: 'getRevealHandles',
-            args: [BigInt(gameId)],
-          }) as `0x${string}`[];
+        if (gameMode !== 'chaos') {
+          try {
+            const handles = await publicClient.readContract({
+              address: contractAddr, abi,
+              functionName: 'getRevealHandles',
+              args: [BigInt(gameId)],
+            }) as `0x${string}`[];
 
-          if (handles?.length) {
-            const cardResults = await decryptPublicValues.mutateAsync(handles);
-            const cards = handles.map(h => Number(cardResults.clearValues[h]));
-            setRevealedCards(cards);
+            if (handles?.length) {
+              const cardResults = await decryptPublicValues.mutateAsync(handles);
+              const cards = handles.map(h => Number(cardResults.clearValues[h]));
+              setRevealedCards(cards);
+            }
+          } catch (e) {
+            console.warn('[challenge] card reveal decrypt failed (non-fatal):', e);
           }
-        } catch (e) {
-          console.warn('[challenge] card reveal decrypt failed (non-fatal):', e);
         }
 
         setResolving(false);

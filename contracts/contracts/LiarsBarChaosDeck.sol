@@ -49,14 +49,23 @@ contract LiarsBarChaosDeck is ZamaEthereumConfig {
         FHE.allowThis(p.kingsLeft); FHE.allowThis(p.queensLeft);
         FHE.allowThis(p.masterLeft); FHE.allowThis(p.chaosLeft);
 
-        p = _dealPlayer(rid, players[0], p);
+        uint8 idx = 0;
+        while (idx < PLAYER_COUNT && players[idx] == address(0)) idx++;
+        if (idx < PLAYER_COUNT) {
+            p = _dealPlayer(rid, players[idx], p);
+            idx++;
+        }
+        while (idx < PLAYER_COUNT && players[idx] == address(0)) idx++;
 
-        _dealState[rid] = DealState({ pool: p, players: players, nextPlayerIndex: 1, active: true });
+        _dealState[rid] = DealState({ pool: p, players: players, nextPlayerIndex: idx, active: idx < PLAYER_COUNT });
     }
 
     function dealNextPlayer(uint256 rid) external onlyGame returns (bool done) {
         DealState storage ds = _dealState[rid];
         require(ds.active, "Deal not active");
+        while (ds.nextPlayerIndex < PLAYER_COUNT && ds.players[ds.nextPlayerIndex] == address(0)) {
+            ds.nextPlayerIndex++;
+        }
         require(ds.nextPlayerIndex < PLAYER_COUNT, "All dealt");
 
         Pool memory p = ds.pool;
@@ -67,7 +76,10 @@ contract LiarsBarChaosDeck is ZamaEthereumConfig {
 
         ds.pool = p;
         ds.nextPlayerIndex++;
-        done = (ds.nextPlayerIndex == PLAYER_COUNT);
+        while (ds.nextPlayerIndex < PLAYER_COUNT && ds.players[ds.nextPlayerIndex] == address(0)) {
+            ds.nextPlayerIndex++;
+        }
+        done = (ds.nextPlayerIndex >= PLAYER_COUNT);
         if (done) ds.active = false;
     }
 

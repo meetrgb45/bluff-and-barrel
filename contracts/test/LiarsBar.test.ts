@@ -51,6 +51,10 @@ describe("LiarsBar", function () {
     await game.connect(p3).joinGame(0, 0);
     await game.connect(p4).joinGame(0, 0);
     await game.connect(host).startGame(0);
+    // Complete HCU-split dealing for players 1, 2, 3
+    await game.connect(host).dealNextPlayer(0);
+    await game.connect(host).dealNextPlayer(0);
+    await game.connect(host).dealNextPlayer(0);
 
     return { ...fixture, gameId: 0n };
   }

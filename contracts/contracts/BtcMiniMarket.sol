@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import {FHE, euint8, ebool} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, euint8, ebool, externalEuint8} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
 /**
@@ -129,8 +129,8 @@ contract BtcMiniMarket is ZamaEthereumConfig {
         // Deduct points
         userPoints[msg.sender] -= BET_POINTS;
 
-        // Wrap the user-supplied ciphertext into a euint8
-        euint8 dir = euint8.wrap(encHandle);
+        // Verify inputProof and convert external ciphertext into euint8
+        euint8 dir = FHE.fromExternal(externalEuint8.wrap(encHandle), inputProof);
         FHE.allowThis(dir);
         FHE.allow(dir, msg.sender);
 

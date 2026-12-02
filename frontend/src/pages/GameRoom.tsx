@@ -17,7 +17,7 @@ import {
   DEVIL_DECK_ADDRESS, DEVIL_DECK_ABI,
   CHAOS_DECK_ADDRESS, CHAOS_DECK_ABI,
 } from '../lib/contracts';
-import { getGasOverrides, getHeavyGasOverrides } from '../lib/gas';
+import { getGasOverrides } from '../lib/gas';
 import { sounds, isMuted, toggleMute } from '../lib/sounds';
 import { shortenAddress, targetName } from '../lib/cardUtils';
 import { CHARACTERS } from '../lib/characters';
@@ -211,7 +211,7 @@ export default function GameRoom() {
   const iAmChallenger = players[currentTurnIndex]?.addr?.toLowerCase() === address?.toLowerCase();
 
   // Block SpinAnimation from showing until verdict overlay is fully done
-  const spinBlockedRef = useRef(false);
+  const [spinBlocked, setSpinBlocked] = useState(false);
   // spinOverlayActive lives in the store so useAutoAction can read it and pause dealing
   // All challenge-phase timers tracked so they can be cleaned up on state exit
   const challengeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -224,7 +224,7 @@ export default function GameRoom() {
   useEffect(() => {
     if (prevStateRef.current === 'PlayerTurn' && state === 'Challenging') {
       clearChallengeTimers();
-      spinBlockedRef.current = true;
+      setSpinBlocked(true);
 
       const accuserIdx = currentTurnIndex;
       const accusedIdx = players.findIndex(p => p.addr?.toLowerCase() === lastClaimant?.toLowerCase());
@@ -249,11 +249,21 @@ export default function GameRoom() {
       challengeTimersRef.current.push(t1);
     }
 
-    if (prevStateRef.current === 'Challenging' && state === 'Spinning') {
+    if ((prevStateRef.current === 'Challenging' || prevStateRef.current === 'PlayerTurn') && (state === 'Spinning' || state === 'MultiSpinning')) {
+      // Handles both normal Challenging -> Spinning and fast-poll PlayerTurn -> Spinning skips
+      clearChallengeTimers();
+      setSpinBlocked(true);
       const currentPendingSpinner = useGameStore.getState().pendingSpinner;
       const currentLastClaimant = useGameStore.getState().lastClaimant;
       const spinnerIsAccused = currentPendingSpinner?.toLowerCase() === currentLastClaimant?.toLowerCase();
       const verdictPhase = spinnerIsAccused ? 'verdict-lie' : 'verdict-valid';
+
+      if (prevStateRef.current === 'PlayerTurn') {
+        const accuserIdx = currentTurnIndex;
+        const accusedIdx = players.findIndex(p => p.addr?.toLowerCase() === lastClaimant?.toLowerCase());
+        setChallengeAccuser(accuserIdx);
+        setChallengeAccused(accusedIdx >= 0 ? accusedIdx : 0);
+      }
 
       let attempts = 0;
       const showVerdict = () => {
@@ -263,7 +273,7 @@ export default function GameRoom() {
           setChallengePhase(verdictPhase);
           const t3 = setTimeout(() => {
             setChallengePhase(null);
-            const t4 = setTimeout(() => { spinBlockedRef.current = false; }, 300);
+            const t4 = setTimeout(() => { setSpinBlocked(false); }, 300);
             challengeTimersRef.current.push(t4);
           }, 3500);
           challengeTimersRef.current.push(t3);
@@ -280,7 +290,7 @@ export default function GameRoom() {
     if (state === 'PlayerTurn' || state === 'Dealing' || state === 'GameOver') {
       clearChallengeTimers();
       setChallengePhase(null);
-      spinBlockedRef.current = false;
+      setSpinBlocked(false);
     }
 
     prevStateRef.current = state;
@@ -324,11 +334,10 @@ export default function GameRoom() {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const gas = await getGasOverrides(publicClient!);
-        if (mode === 'chaos') {
-          await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'playCard', args: [BigInt(id!), selectedCards[0]], ...gas });
-        } else {
-          await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'playCards', args: [BigInt(id!), selectedCards.map((i) => i)], ...gas });
-        }
+        const hash = mode === 'chaos'
+          ? await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'playCard', args: [BigInt(id!), selectedCards[0]], ...gas })
+          : await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'playCards', args: [BigInt(id!), selectedCards.map((i) => i)], ...gas });
+        await publicClient!.waitForTransactionReceipt({ hash });
         markCardsPlayed(selectedCards);
         notifyStateChanged();
         sounds.cardsFlip();
@@ -350,7 +359,8 @@ export default function GameRoom() {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const gas = await getGasOverrides(publicClient!);
-        await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'callLiar', args: [BigInt(id!)], ...gas });
+        const hash = await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'callLiar', args: [BigInt(id!)], ...gas });
+        await publicClient!.waitForTransactionReceipt({ hash });
         notifyStateChanged();
         sounds.liar();
         return;
@@ -369,8 +379,6 @@ export default function GameRoom() {
   // Get opponents (everyone except me)
   const opponents = players.filter((_, i) => i !== myIndex).filter(p => p.addr !== '0x0000000000000000000000000000000000000000');
 
-
-  const myCharacter = useGameStore((s) => s.myCharacter);
 
   // Characters from chain — each player's characterId is stored on-chain
   const charForSeat = (seatIdx: number) => {
@@ -397,7 +405,7 @@ export default function GameRoom() {
 
   return (
     <div style={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <SpinAnimation outcome={outcome} spinning={spinning && !challengePhase} onDismiss={handleOutcomeDismiss} blocked={spinBlockedRef.current} />
+      <SpinAnimation outcome={outcome} spinning={spinning && !challengePhase} onDismiss={handleOutcomeDismiss} blocked={spinBlocked} />
       <ChallengeOverlay phase={challengePhase} accuserIndex={challengeAccuser} accusedIndex={challengeAccused} onDismiss={() => setChallengePhase(null)} />
 
       {/* Nav */}
@@ -522,20 +530,9 @@ export default function GameRoom() {
                 <img src="/revolver_chamber.png" alt="" className="revolver-spin" style={{ width: 100, margin: '0 auto 1rem' }} />
                 {myPlayer?.alive && !spinning && !triggered && (
                   <button className="btn red" style={{ fontSize: '1.1rem', padding: '0.7rem 2rem' }} onClick={async () => {
-                    for (let attempt = 0; attempt < 3; attempt++) {
-                      try {
-                        const gas = await getGasOverrides(publicClient!);
-                        await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'triggerMySpin', args: [BigInt(id!)], ...gas });
-                        setTriggered(true);
-                        notifyStateChanged();
-                        await new Promise(r => setTimeout(r, 4000));
-                        await resolveSpin();
-                        return;
-                      } catch (e: any) {
-                        if (/User rejected|denied/i.test(e?.message || '')) return;
-                        if (attempt < 2) await new Promise(r => setTimeout(r, 2000));
-                      }
-                    }
+                    setTriggered(true);
+                    await resolveSpin();
+                    notifyStateChanged();
                   }}>Pull Trigger</button>
                 )}
                 {triggered && !spinning && <p style={{ fontSize: '0.85rem', color: '#8b7b5a' }}>Waiting for others...</p>}

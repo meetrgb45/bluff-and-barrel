@@ -20,6 +20,7 @@ export function useSpin() {
   const { writeContractAsync } = useWriteContract();
   const gameId = useGameStore((s) => s.gameId);
   const gameMode = useGameStore((s) => s.gameMode);
+  const state = useGameStore((s) => s.state);
   const pendingSpinner = useGameStore((s) => s.pendingSpinner);
   const [spinning, setSpinning] = useState(false);
   const [outcome, setOutcome] = useState<SpinOutcome>(null);
@@ -41,9 +42,13 @@ export function useSpin() {
       try {
         if (attempt > 0) await new Promise(r => setTimeout(r, 3000 * attempt));
 
-        // Step 1: Get spin result handle (marked publicly decryptable by revolver contract)
+        // Step 1: Get spin result handle (MultiSpinning in Devil mode uses per-player handle)
+        const isDevilMulti = gameMode === 'devil' && state === 'MultiSpinning' && address;
         const spinHandle = await publicClient.readContract({
-          address: gameAddr, abi, functionName: 'getPendingSpinHandle', args: [BigInt(gameId)],
+          address: gameAddr,
+          abi,
+          functionName: isDevilMulti ? 'getMultiSpinHandle' : 'getPendingSpinHandle',
+          args: isDevilMulti ? [BigInt(gameId), address] : [BigInt(gameId)],
         }) as `0x${string}`;
 
         const ZERO = '0x0000000000000000000000000000000000000000000000000000000000000000';
@@ -74,7 +79,7 @@ export function useSpin() {
       }
     }
     setSpinning(false);
-  }, [publicClient, gameId, gameMode, isConnected, spinning, decryptPublicValues, writeContractAsync]);
+  }, [publicClient, gameId, gameMode, state, address, isConnected, spinning, decryptPublicValues, writeContractAsync]);
 
   const clearOutcome = useCallback(() => setOutcome(null), []);
   return { resolveSpin, spinning, outcome, clearOutcome, isMySpinTurn };

@@ -40,7 +40,6 @@ export function useAutoAction() {
   const dealAbortRef = useRef<AbortController | null>(null);
 
   const isMyTurn = players[currentTurnIndex]?.addr?.toLowerCase() === address?.toLowerCase();
-  const isHost = players[0]?.addr?.toLowerCase() === address?.toLowerCase();
 
   // If the host (player[0]) got eliminated, the first alive player drives dealing instead.
   // dealNextPlayer on-chain only requires _isParticipant, not host.
@@ -84,7 +83,7 @@ export function useAutoAction() {
 
         try {
           // Check on-chain whether next player is still needed
-          const [nextPlayerIndex, active] = await publicClient.readContract({
+          const [, active] = await publicClient.readContract({
             address: deckAddr, abi: deckAbi,
             functionName: 'getDealState',
             args: [rid],
@@ -131,7 +130,7 @@ export function useAutoAction() {
 
     driveDealing();
     return () => ctrl.abort();
-  }, [state, gameId, gameMode, round, address, isHost, publicClient, writeContractAsync]);
+  }, [state, gameId, gameMode, round, address, isDealer, publicClient, writeContractAsync]);
 
   // ─── PlayerTurn timeout: auto-play after 55s ─────────────────────────────
   useEffect(() => {

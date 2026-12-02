@@ -143,8 +143,10 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         require(g.state == GameState.Challenging, "Not challenging");
         bytes32[] memory h = new bytes32[](1); h[0] = g.pendingRevealHandle;
         FHE.checkSignatures(h, abiEncoded, proof);
-        g.revealedCard = cardValue; g.cardRevealed = true;
-        emit CardRevealed(gameId, cardValue);
+        uint8 verifiedCard = abi.decode(abiEncoded, (uint8));
+        require(verifiedCard == cardValue, "Cleartext mismatch");
+        g.revealedCard = verifiedCard; g.cardRevealed = true;
+        emit CardRevealed(gameId, verifiedCard);
     }
 
     /**
@@ -156,6 +158,8 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         require(_isParticipant(gameId, msg.sender), "Not participant");
         bytes32[] memory h = new bytes32[](1); h[0] = g.pendingChallengeHandle;
         FHE.checkSignatures(h, abiEncoded, proof);
+        bool verifiedAllValid = abi.decode(abiEncoded, (bool));
+        require(verifiedAllValid == allValid, "Cleartext mismatch");
         g.pendingChallengeHandle = bytes32(0); g.turnDeadline = block.timestamp + TURN_TIMEOUT;
 
         uint8 card = g.revealedCard;
@@ -175,8 +179,8 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         } else {
             // Regular card
             g.state = GameState.Targeting;
-            g.shooter = allValid ? accuser : accused; // allValid=true → accused was honest → accuser shoots
-            emit ChallengeResolved(gameId, !allValid, card);
+            g.shooter = verifiedAllValid ? accuser : accused; // verifiedAllValid=true → accused was honest → accuser shoots
+            emit ChallengeResolved(gameId, !verifiedAllValid, card);
         }
     }
 
@@ -215,13 +219,14 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         Game storage g = games[gameId];
         require(g.state == GameState.Shooting, "Not shooting");
         require(_isParticipant(gameId, msg.sender), "Not participant");
-        require(_isParticipant(gameId, msg.sender), "Not participant");
         bytes32[] memory h = new bytes32[](1); h[0] = g.pendingSpinHandle;
         FHE.checkSignatures(h, abiEncoded, proof);
+        bool verifiedFired = abi.decode(abiEncoded, (bool));
+        require(verifiedFired == fired, "Cleartext mismatch");
 
         address target = g.pendingSpinTarget;
-        emit SpinResult(gameId, target, fired);
-        if (fired) _eliminatePlayerNoRound(gameId, target);
+        emit SpinResult(gameId, target, verifiedFired);
+        if (verifiedFired) _eliminatePlayerNoRound(gameId, target);
         if (g.state == GameState.GameOver) return;
 
         // Check if multi-targeting (multiple shots to resolve)

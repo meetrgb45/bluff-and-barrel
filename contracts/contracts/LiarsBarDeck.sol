@@ -62,26 +62,35 @@ contract LiarsBarDeck is ZamaEthereumConfig {
         FHE.allowThis(p.acesLeft); FHE.allowThis(p.kingsLeft);
         FHE.allowThis(p.queensLeft); FHE.allowThis(p.jokersLeft);
 
-        // Deal player 0
-        p = _dealPlayer(rid, players[0], p);
+        // Deal first alive player (skipping address(0) seats)
+        uint8 idx = 0;
+        while (idx < PLAYER_COUNT && players[idx] == address(0)) idx++;
+        if (idx < PLAYER_COUNT) {
+            p = _dealPlayer(rid, players[idx], p);
+            idx++;
+        }
+        while (idx < PLAYER_COUNT && players[idx] == address(0)) idx++;
 
         // Persist state for subsequent dealNextPlayer calls
         _dealState[rid] = DealState({
             pool: p,
             players: players,
-            nextPlayerIndex: 1,
-            active: true
+            nextPlayerIndex: idx,
+            active: idx < PLAYER_COUNT
         });
     }
 
     /**
-     * @notice Deal the next player's hand from the persisted pool.
-     *         Call 3 times after initDeal (for players 1, 2, 3).
-     * @return done  true when all 4 players have been dealt.
+     * @notice Deal the next alive player's hand from the persisted pool.
+     *         Skips address(0) seats to save FHE ops in 2/3-player games or late rounds.
+     * @return done  true when all alive players have been dealt.
      */
     function dealNextPlayer(uint256 rid) external onlyGame returns (bool done) {
         DealState storage ds = _dealState[rid];
         require(ds.active, "Deal not active");
+        while (ds.nextPlayerIndex < PLAYER_COUNT && ds.players[ds.nextPlayerIndex] == address(0)) {
+            ds.nextPlayerIndex++;
+        }
         require(ds.nextPlayerIndex < PLAYER_COUNT, "All dealt");
 
         Pool memory p = ds.pool;
@@ -93,8 +102,11 @@ contract LiarsBarDeck is ZamaEthereumConfig {
 
         ds.pool = p;
         ds.nextPlayerIndex++;
+        while (ds.nextPlayerIndex < PLAYER_COUNT && ds.players[ds.nextPlayerIndex] == address(0)) {
+            ds.nextPlayerIndex++;
+        }
 
-        done = (ds.nextPlayerIndex == PLAYER_COUNT);
+        done = (ds.nextPlayerIndex >= PLAYER_COUNT);
         if (done) ds.active = false;
     }
 

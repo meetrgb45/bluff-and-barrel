@@ -3,7 +3,7 @@
 // where the estimated gas limit exceeds its HCU (Homomorphic Computation Unit) cap.
 // Let wagmi/MetaMask estimate gas naturally for all FHE operations.
 
-export async function gasFor(_fn?: string, _publicClient?: unknown): Promise<Record<string, never>> {
+export async function gasFor(_fnOrClient?: unknown, _publicClient?: unknown): Promise<Record<string, never>> {
   return {};
 }
 
