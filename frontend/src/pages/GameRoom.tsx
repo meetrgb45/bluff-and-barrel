@@ -36,7 +36,16 @@ function getModeConfig(mode: GameMode) {
 // ─── Dealing progress indicator ─────────────────────────────────────────────
 function DealingProgress({ gameId, gameMode, round }: { gameId: number; gameMode: string; round: number }) {
   const publicClient = usePublicClient();
+  const { writeContractAsync } = useWriteContract();
   const [step, setStep] = useState(0); // 0 = unknown, 1-4 = players dealt
+  const [showManualDeal, setShowManualDeal] = useState(false);
+  const [dealingManual, setDealingManual] = useState(false);
+
+  useEffect(() => {
+    setShowManualDeal(false);
+    const fallbackTimer = setTimeout(() => setShowManualDeal(true), 15000);
+    return () => clearTimeout(fallbackTimer);
+  }, [gameId, round]);
 
   useEffect(() => {
     if (!publicClient) return;
@@ -61,6 +70,22 @@ function DealingProgress({ gameId, gameMode, round }: { gameId: number; gameMode
     return () => { clearInterval(t); window.removeEventListener('state-changed', poll); };
   }, [publicClient, gameId, gameMode, round]);
 
+  const handleManualDeal = async () => {
+    if (!publicClient || dealingManual) return;
+    setDealingManual(true);
+    try {
+      const { address: gameAddr, abi } = getModeConfig(gameMode as GameMode);
+      const hash = await writeContractAsync({
+        address: gameAddr, abi,
+        functionName: 'dealNextPlayer',
+        args: [BigInt(gameId)],
+      });
+      await publicClient.waitForTransactionReceipt({ hash });
+      wsNotify();
+    } catch {}
+    setDealingManual(false);
+  };
+
   const dealt = Math.min(step, 4);
   return (
     <div style={{ textAlign: 'center' }}>
@@ -80,6 +105,11 @@ function DealingProgress({ gameId, gameMode, round }: { gameId: number; gameMode
       <p style={{ fontSize: '0.75rem', color: '#8b7b5a' }}>
         {dealt}/4 players dealt · FHE encrypting hands
       </p>
+      {showManualDeal && dealt < 4 && (
+        <button className="btn" style={{ marginTop: '0.9rem', fontSize: '0.75rem', padding: '0.4rem 1rem' }} disabled={dealingManual} onClick={handleManualDeal}>
+          {dealingManual ? 'Dealing...' : 'Deal Next Player'}
+        </button>
+      )}
     </div>
   );
 }

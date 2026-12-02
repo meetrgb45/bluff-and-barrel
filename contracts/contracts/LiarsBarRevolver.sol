@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import {FHE, euint8, ebool} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, euint8, euint32, ebool} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
 /**
@@ -43,9 +43,10 @@ contract LiarsBarRevolver is ZamaEthereumConfig {
     }
 
     function initRevolver(uint256 gameId, address player) external onlyGame {
-        euint8 rand = FHE.randEuint8();
-        FHE.allowThis(rand);
-        euint8 pos = FHE.add(FHE.rem(rand, CHAMBERS), FHE.asEuint8(1));
+        // Multiply-shift scaling avoids expensive FHE.rem() while keeping uniform [0..CHAMBERS-1]
+        euint32 scaled = FHE.mul(FHE.asEuint32(FHE.randEuint16()), uint32(CHAMBERS));
+        euint8 idx = FHE.asEuint8(FHE.shr(scaled, 16));
+        euint8 pos = FHE.add(idx, FHE.asEuint8(1));
         FHE.allowThis(pos);
         _bulletPosition[gameId][player] = pos;
         chamberPointer[gameId][player] = 0;

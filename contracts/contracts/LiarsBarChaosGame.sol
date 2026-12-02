@@ -86,6 +86,7 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         g.players[0] = Player(msg.sender, true, characterId);
         g.aliveCount = 1; g.stakeAmount = stakeAmount;
         if (stakeAmount > 0) require(usdc.transferFrom(msg.sender, address(this), stakeAmount), "USDC failed");
+        revolver.initRevolver(gameId, msg.sender);
         emit GameCreated(gameId, msg.sender); emit PlayerJoined(gameId, msg.sender, 0);
     }
 
@@ -96,6 +97,7 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         for (uint8 i = 0; i < idx; i++) require(g.players[i].addr != msg.sender, "Already joined");
         g.players[idx] = Player(msg.sender, true, characterId); g.aliveCount++;
         if (g.stakeAmount > 0) require(usdc.transferFrom(msg.sender, address(this), g.stakeAmount), "USDC failed");
+        revolver.initRevolver(gameId, msg.sender);
         emit PlayerJoined(gameId, msg.sender, idx);
     }
 
@@ -105,7 +107,6 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         require(msg.sender == g.players[0].addr, "Only host");
         g.playerCount = uint8(_playerCount(g));
         g.state = GameState.Dealing; emit GameStarted(gameId);
-        for (uint8 i = 0; i < 4; i++) if (g.players[i].addr != address(0)) revolver.initRevolver(gameId, g.players[i].addr);
         _startRound(gameId);
     }
 

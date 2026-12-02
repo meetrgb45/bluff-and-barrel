@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import {FHE, euint8, ebool} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, euint8, euint32, ebool} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 
 /**
@@ -98,7 +98,9 @@ contract LiarsBarDevilDeck is ZamaEthereumConfig {
     }
 
     function _draw(Pool memory p) internal returns (euint8 card, Pool memory) {
-        euint8 r = FHE.rem(FHE.randEuint8(), p.total); FHE.allowThis(r);
+        // Multiply-shift scaling avoids expensive FHE.rem() on every card draw
+        euint8 r = FHE.asEuint8(FHE.shr(FHE.mul(FHE.asEuint32(FHE.randEuint16()), uint32(p.total)), 16));
+        FHE.allowThis(r);
         ebool isT = FHE.lt(r, p.tableLeft);
         euint8 b2 = FHE.add(p.tableLeft, p.type2Left); FHE.allowThis(b2);
         ebool is2 = FHE.and(FHE.not(isT), FHE.lt(r, b2));
