@@ -23,6 +23,7 @@ const CONTRACTS = [
   'CBluffChips.sol/CBluffChips',
   'MarketBarrelGame.sol/MarketBarrelGame',
   'MockPriceOracle.sol/MockPriceOracle',
+  'PythPriceOracle.sol/PythPriceOracle',
 ];
 
 fs.mkdirSync(OUT_DIR, { recursive: true });

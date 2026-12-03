@@ -14,7 +14,9 @@
     "BtcMiniMarket": "0x5E667c4fA5F08938b563518e54EAEc998dd9EB58",
     "MockPriceOracle": "0x156f74fcC746c3e4355aa50b312Aee613eCA6E11",
     "MarketBarrelGame": "0x7408758510EF91D5395cBAe08fb4EBE7a50361d6",
-    "USDC": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+    "USDC": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    "PythPriceOracle": "0x521cdc02BFbdA8497f48E03C111A8a314F084319",
+    "PythSepolia": "0xDd24F84d36BF92C65F92307595335bdFab5Bbd21"
   },
   "deployedAt": "2026-12-03",
   "fhe": "Zama fhEVM — @fhevm/solidity ^0.11.1"

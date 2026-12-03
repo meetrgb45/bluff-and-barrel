@@ -4,6 +4,7 @@ import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
 import { useZamaSDK, useDecryptPublicValues } from '@zama-fhe/react-sdk';
 import { MARKET_BARREL_ADDRESS, MARKET_BARREL_ABI } from '../lib/contracts';
 import { fetchBtcPrice } from '../lib/btcMarket';
+import { getPythPriceUpdate } from '../lib/pyth';
 import { CHARACTERS } from '../lib/characters';
 import { shortenAddress } from '../lib/cardUtils';
 import { useCBluffChips } from '../hooks/useCBluffChips';
@@ -335,19 +336,25 @@ export default function MarketGameRoom() {
           <div style={{ textAlign: 'center' }}>
             <p style={{ color: '#c9a84c', fontSize: '0.9rem' }}>Waiting for players ({players.length}/4)...</p>
             {isHost && players.length >= 2 && (
-              <button className="btn green" disabled={!!loading} onClick={() => runTx('Starting...', () => writeContractAsync({
-                address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                functionName: 'startGame', args: [BigInt(id), []],
-              }))}>Start 1-Min Market</button>
+              <button className="btn green" disabled={!!loading} onClick={() => runTx('Starting...', async () => {
+                const { updateData, fee } = await getPythPriceUpdate(publicClient!);
+                return writeContractAsync({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                  functionName: 'startGame', args: [BigInt(id), updateData], value: fee,
+                });
+              })}>Start 1-Min Market</button>
             )}
           </div>
         )}
 
         {(stateName === 'Locking' || stateName === 'Bluffing') && secsLeft === 0 && (
-          <button className="btn green" disabled={!!loading} onClick={() => runTx('Settling candle...', () => writeContractAsync({
-            address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-            functionName: 'settleMarketRound', args: [BigInt(id), []],
-          }))}>
+          <button className="btn green" disabled={!!loading} onClick={() => runTx('Settling candle...', async () => {
+            const { updateData, fee } = await getPythPriceUpdate(publicClient!);
+            return writeContractAsync({
+              address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+              functionName: 'settleMarketRound', args: [BigInt(id), updateData], value: fee,
+            });
+          })}>
             {loading || 'Settle 60s Candle'}
           </button>
         )}
@@ -381,17 +388,21 @@ export default function MarketGameRoom() {
                   functionName: 'getPendingSpinHandle', args: [BigInt(id)],
                 }) as `0x${string}`;
                 const dec = await decryptPublic.mutateAsync([handle]);
+                const { updateData, fee } = await getPythPriceUpdate(publicClient!);
                 return writeContractAsync({
                   address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                  functionName: 'publishSpinResult', args: [BigInt(id), dec.abiEncodedClearValues, dec.decryptionProof, []],
+                  functionName: 'publishSpinResult', args: [BigInt(id), dec.abiEncodedClearValues, dec.decryptionProof, updateData], value: fee,
                 });
               })}>Pull Trigger</button>
 
               {pendingSpinner.toLowerCase() === address?.toLowerCase() && !myPlayer?.usedBribe && (
-                <button className="btn" disabled={!!loading} onClick={() => runTx('Bribing dealer...', () => writeContractAsync({
-                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                  functionName: 'bribeDealer', args: [BigInt(id), []],
-                }))}>💸 Bribe (500 $CBLUFF)</button>
+                <button className="btn" disabled={!!loading} onClick={() => runTx('Bribing dealer...', async () => {
+                  const { updateData, fee } = await getPythPriceUpdate(publicClient!);
+                  return writeContractAsync({
+                    address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                    functionName: 'bribeDealer', args: [BigInt(id), updateData], value: fee,
+                  });
+                })}>💸 Bribe (500 $CBLUFF)</button>
               )}
 
               {pendingSpinner.toLowerCase() !== address?.toLowerCase() && (
