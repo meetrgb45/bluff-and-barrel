@@ -7,10 +7,10 @@
 │                        BROWSER                               │
 │                                                              │
 │  React + wagmi + @zama-fhe/react-sdk                        │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐   │
-│  │  Lobby   │  │GameRoom  │  │Challenge │  │  Spin    │   │
-│  │  UI      │  │  UI      │  │ Overlay  │  │Animation │   │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘   │
+│  ┌──────────┐  ┌──────────┐  ┌──────────────┐  ┌──────────┐│
+│  │  Lobby   │  │GameRoom  │  │MarketGameRoom│  │  Spin    ││
+│  │+$CBLUFF  │  │+BTCWidget│  │(/market)     │  │Animation ││
+│  └────┬─────┘  └────┬─────┘  └──────┬───────┘  └────┬─────┘│
 │       │              │              │              │          │
 │  ┌────▼──────────────▼──────────────▼──────────────▼─────┐  │
 │  │              wagmi / viem (wallet + contract calls)    │  │
@@ -26,11 +26,11 @@
             ┌───────────────┼────────────────┐
             │               │                │
             ▼               ▼                ▼
-   ┌──────────────┐  ┌─────────────┐  ┌──────────────┐
-   │  Eth Sepolia │  │  WebSocket  │  │  Zama KMS    │
-   │  (contracts) │  │   Relay     │  │ (decrypt +   │
-   │              │  │  (Node.js)  │  │  proofs)     │
-   └──────────────┘  └─────────────┘  └──────────────┘
+   ┌──────────────┐  ┌─────────────┐  ┌──────────────┐  ┌──────────┐
+   │  Eth Sepolia │  │  WebSocket  │  │  Zama KMS    │  │PythHermes│
+   │  (contracts) │  │ + BotRunner │  │ (decrypt +   │  │(BTC/USD  │
+   │              │  │  (Node.js)  │  │  proofs)     │  │  VAA)    │
+   └──────────────┘  └─────────────┘  └──────────────┘  └──────────┘
 ```
 
 ---
@@ -38,39 +38,30 @@
 ## Contract Architecture
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                   LiarsBarRevolver                       │
-│  - Per-player encrypted bullet position (euint8)        │
-│  - Chamber pointer (plaintext counter)                  │
-│  - beginSpin() → ebool handle (publicly decryptable)    │
-│  - spinForTarget() (Chaos mode)                         │
-│  - Authorized by all 3 game contracts                   │
-└──────────┬──────────────┬──────────────┬────────────────┘
-           │              │              │
-           ▼              ▼              ▼
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│LiarsBarGame  │  │LiarsBarDevil │  │LiarsBarChaos │
-│  (Basic)     │  │Game          │  │Game          │
-│              │  │              │  │              │
-│ States:      │  │ States:      │  │ States:      │
-│ Waiting      │  │ Waiting      │  │ Waiting      │
-│ Dealing      │  │ Dealing      │  │ Dealing      │
-│ PlayerTurn   │  │ PlayerTurn   │  │ PlayerTurn   │
-│ Challenging  │  │ Challenging  │  │ Challenging  │
-│ Spinning     │  │ Spinning     │  │ Targeting    │
-│ GameOver     │  │ MultiSpin    │  │ MultiTarget  │
-│              │  │ GameOver     │  │ Shooting     │
-│              │  │              │  │ GameOver     │
-└──────┬───────┘  └──────┬───────┘  └──────┬───────┘
-       │                 │                  │
-       ▼                 ▼                  ▼
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│LiarsBarDeck  │  │LiarsBarDevil │  │LiarsBarChaos │
-│              │  │Deck          │  │Deck          │
-│ 20 cards:    │  │ 20 cards:    │  │ 12 cards:    │
-│ 6A+6K+6Q+2J  │  │ 5T+1D+6+6+2J │  │ 5K+5Q+1M+1C  │
-│ 5 per player │  │ 5 per player │  │ 3 per player │
-└──────────────┘  └──────────────┘  └──────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│                        LiarsBarRevolver                            │
+│  - Per-player encrypted bullet position (euint8, multiply-shift)   │
+│  - Chamber pointer (plaintext counter)                             │
+│  - beginSpin() / beginDoubleSpin() / spinForTarget() → ebool       │
+│  - Authorized by Basic, Devil, Chaos, and MarketBarrelGame         │
+└───┬──────────────────┬──────────────────┬──────────────────┬───────┘
+    │                  │                  │                  │
+    ▼                  ▼                  ▼                  ▼
+┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
+│LiarsBarGame  │ │LiarsBarDevil │ │LiarsBarChaos │ │MarketBarrelGame  │
+│  (Basic)     │ │Game          │ │Game          │ │ (1-Min Market)   │
+│              │ │              │ │              │ │                  │
+│ + $CBLUFF    │ │ + MultiSpin  │ │ + Targeting  │ │ + euint8/euint64 │
+│   (ERC-7984) │ │              │ │ + Shooting   │ │ + PythPriceOracle│
+└──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
+       │                │                │                  │
+       ▼                ▼                ▼                  ▼
+┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
+│LiarsBarDeck  │ │LiarsBarDevil │ │LiarsBarChaos │ │CBluffChips       │
+│              │ │Deck          │ │Deck          │ │(ERC-7984) +      │
+│ 20 cards:    │ │ 20 cards:    │ │ 12 cards:    │ │PythPriceOracle   │
+│ 6A+6K+6Q+2J  │ │ 5T+1D+6+6+2J │ │ 5K+5Q+1M+1C  │ │(Sepolia BTC/USD) │
+└──────────────┘ └──────────────┘ └──────────────┘ └──────────────────┘
 ```
 
 ---
@@ -82,8 +73,8 @@ DEAL PHASE
 ──────────
 Contract                    Zama FHE
 ─────────                   ────────
-FHE.randEuint8()    ──►    Generates encrypted random card
-FHE.rem(rand, total)──►    Bounded to deck size (plaintext divisor)
+FHE.randEuint16()   ──►    Generates 16-bit encrypted random value
+FHE.shr(FHE.mul(...))►   Multiply-shift scaling to deck size (avoids FHE.rem)
 FHE.select(...)    ──►    Card type assignment (constant-time)
 FHE.allow(card, player) ►  Player gets ACL permission to decrypt
 FHE.allowThis(card)  ►    Contract keeps handle for verification

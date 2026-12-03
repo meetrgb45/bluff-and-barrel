@@ -60,6 +60,18 @@ Challenge resolution differs from Basic:
 
 Master and Chaos cards are never considered lies — playing them always passes a challenge.
 
+### Market & Barrel (1-Min Market Mode)
+A 60-second-per-round live BTC/USD bluffing mode (`/market`) with **no card deck** (~24 FHE ops/round):
+- **Dual-Encrypted Prediction + Wager:** Players lock BOTH their direction (`euint8`: `BULL`/`BEAR`) and wager (`euint64`, capped at `250 $CBLUFF`) in a single Zama input proof.
+- **Bluff & Challenge:** Watch the live BTC/USD candle, make public claims (`▲ BULL` / `▼ BEAR`), and call **LIAR!** before the 60s candle closes.
+- **Permissionless Pyth Settlement:** Any player can settle the 60s candle using signed Pyth Hermes price updates (`PythPriceOracle`).
+- **Pot Survival Power-Ups:** Spend `$CBLUFF` to **Buy Shield 🛡️** (`300`, absorbs 1 `BANG`), **Force Double Spin 💀** (`250`), or **Bribe Dealer 💸** (`500`, skip spin once/game).
+
+### `$CBLUFF` Confidential Chips (ERC-7984)
+Built on OpenZeppelin's **ERC-7984** standard (`CBluffChips.sol`):
+- Balances and transfers are FHE-encrypted (`euint64`) — opponents cannot inspect your stack on-chain.
+- Includes a free **1,000 `$CBLUFF` / hour faucet** (`claim()`) and 1-click **7-day `setOperator` authorization** in the Lobby.
+
 ---
 
 ## How FHE Makes This Work
@@ -79,15 +91,17 @@ The game has two secrecy requirements: your cards must be hidden from other play
 ## Deployed Contracts (Ethereum Sepolia)
 
 ```
-Revolver:     0x37aBfD55137cF0BfBedb118213ca6EE39B59CE77
-Basic Game:   0xb1e8E43dd83138d42a87AAE28ce2ffEA0f1Df622
-Basic Deck:   0x8f9267Db3eEf635123a94912Ac12eB5675b2aaEd
-Devil Game:   0x21848A11d5be3b9c39e71b7348E7c46b9B464A2B
-Devil Deck:   0x8251309E65aA60c223cDFAA91819dd5623BCaa93
-Chaos Game:   0x96Da3b705E3Bd95c70927732e6656FA337E1FEfe
-Chaos Deck:   0x3011DFd4076a2E6556591Acd57d7f9894cAe3bBd
-
-BTC 1 Min Market (beta): 0xB38104FE8D69Ac103aD423907795153630cf9a28
+Revolver:          0x6778664E42A95c1E52f25949228B74a195063292
+CBluffChips:       0xa8F9c55d817e6e04E31D80A7D064697d5ADE5A2D
+Basic Game:        0xcd3D4DA84B2fDEBe2a874560AF91244EDfEe1f91
+Basic Deck:        0x58B990338Ee1C70d6D356d7EFe38C1bd6D4452Dd
+Devil Game:        0x2FaB9916571955f61596A2bBe80fe611F2549f4A
+Devil Deck:        0xf55b47B02e1e2152f75360e498aBb83aF88F4E0f
+Chaos Game:        0xF400F557e9AD4d5cb23bd98Af2ADf658fAD0B4fC
+Chaos Deck:        0x6b3C0eB65366Ea65AfCD0F4cB40989b5cbCb9392
+BtcMiniMarket:     0x5E667c4fA5F08938b563518e54EAEc998dd9EB58
+PythPriceOracle:   0x521cdc02BFbdA8497f48E03C111A8a314F084319
+MarketBarrelGame:  0x7408758510EF91D5395cBAe08fb4EBE7a50361d6
 ```
 
 ---
@@ -169,6 +183,14 @@ npx hardhat run scripts/deploy-all.ts --network eth-sepolia
 
 Set `ETH_SEPOLIA_RPC_URL` and `PRIVATE_KEY` in `contracts/.env`.
 
+### Solo Play / Bot Opponents (`ws-server`)
+To enable **🤖 Add Bot Opponent** for 1-wallet solo testing, run `ws-server` with 1–3 funded Sepolia bot keys:
+```bash
+cd ws-server
+npm install
+BOT_PRIVATE_KEYS=0xbotKey1,0xbotKey2 npm start
+```
+
 ---
 
 ## Project Structure
@@ -184,10 +206,14 @@ liarsbar2/
 │   │   ├── LiarsBarChaosGame.sol    # Chaos mode
 │   │   ├── LiarsBarChaosDeck.sol
 │   │   ├── LiarsBarRevolver.sol     # Shared revolver
+│   │   ├── CBluffChips.sol          # ERC-7984 confidential chips
+│   │   ├── MarketBarrelGame.sol     # 1-Min Market & Barrel mode
+│   │   ├── PythPriceOracle.sol      # Pyth Pull Oracle adapter
 │   │   └── BtcMiniMarket.sol        # BTC 1 Min Market (beta)
 │   └── scripts/
 │       ├── deploy-all.ts
-│       ├── deploy-btc-market.ts
+│       ├── deploy-update.ts         # Deploy full updated suite
+│       ├── deploy-pyth-oracle.ts    # Deploy & link PythPriceOracle
 │       ├── add-points.js            # Grant test points to a wallet
 │       └── oracle-bot.js            # Auto-starts/finalizes 1-min rounds
 ├── frontend/
@@ -196,16 +222,20 @@ liarsbar2/
 │   │   │   ├── Landing.tsx
 │   │   │   ├── Lobby.tsx
 │   │   │   ├── GameRoom.tsx
+│   │   │   ├── MarketGameRoom.tsx   # /market (1-Min Market & Barrel)
 │   │   │   ├── Roadmap.tsx
 │   │   │   └── BtcMarket.tsx        # /btc-market standalone page
-│   │   ├── hooks/         # useMyHand, useChallenge, useSpin, useGameState
+│   │   ├── hooks/         # useMyHand, useChallenge, useSpin, useGameState, useCBluffChips
 │   │   ├── lib/
 │   │   │   ├── contracts.ts
+│   │   │   ├── pyth.ts              # Hermes VAA fetch + update fee
 │   │   │   ├── btcMarket.ts         # BtcMiniMarket ABI + helpers
 │   │   │   ├── wagmi.ts
 │   │   │   └── gas.ts
 │   │   └── stores/        # gameStore.ts
-└── ws-server/server.js    # WebSocket relay
+└── ws-server/
+    ├── server.js          # WebSocket relay + /bots endpoints
+    └── bots.js            # Sepolia bot opponent runner
 ```
 
 ---
