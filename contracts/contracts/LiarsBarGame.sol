@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import {FHE} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import "./interfaces/ILiarsBarGame.sol";
 import "./LiarsBarDeck.sol";
 import "./LiarsBarRevolver.sol";
@@ -45,6 +46,7 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         uint256 turnDeadline;
         uint256 stakeAmount;
         uint8 playerCount;
+        bool useChips;
     }
 
     uint256 public constant TURN_TIMEOUT = 60;
@@ -56,7 +58,9 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     LiarsBarDeck public deck;
     LiarsBarRevolver public revolver;
     IERC20 public usdc;
+    IERC7984 public chips;
     address public treasury;
+    address public owner;
 
     // Card reveal handles — set by callLiar so accuser can publicDecrypt client-side
     mapping(uint256 => bytes32[]) public revealHandles;
@@ -66,6 +70,12 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         revolver = LiarsBarRevolver(_revolver);
         usdc = IERC20(_usdc);
         treasury = _treasury;
+        owner = msg.sender;
+    }
+
+    function setChips(address _chips) external {
+        require(msg.sender == owner, "Only owner");
+        chips = IERC7984(_chips);
     }
 
     // ─── Lobby ────────────────────────────────────────────────────────────
@@ -83,6 +93,25 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         emit PlayerJoined(gameId, msg.sender, 0);
     }
 
+    function createGameWithChips(uint8 characterId, uint256 stakeAmount) external returns (uint256 gameId) {
+        require(address(chips) != address(0), "Chips not set");
+        gameId = nextGameId++;
+        Game storage g = games[gameId];
+        g.state = GameState.WaitingForPlayers;
+        g.players[0] = Player(msg.sender, true, 0, false, false, characterId);
+        g.aliveCount = 1;
+        g.stakeAmount = stakeAmount;
+        g.useChips = true;
+        if (stakeAmount > 0) {
+            euint64 stakeEnc = FHE.asEuint64(uint64(stakeAmount));
+            FHE.allowTransient(stakeEnc, address(chips));
+            chips.confidentialTransferFrom(msg.sender, address(this), stakeEnc);
+        }
+        revolver.initRevolver(gameId, msg.sender);
+        emit GameCreated(gameId, msg.sender);
+        emit PlayerJoined(gameId, msg.sender, 0);
+    }
+
     function joinGame(uint256 gameId, uint8 characterId) external {
         Game storage g = games[gameId];
         if (g.state != GameState.WaitingForPlayers) revert NotInCorrectPhase();
@@ -91,7 +120,15 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         for (uint8 i = 0; i < idx; i++) if (g.players[i].addr == msg.sender) revert AlreadyJoined();
         g.players[idx] = Player(msg.sender, true, 0, false, false, characterId);
         g.aliveCount++;
-        if (g.stakeAmount > 0) require(usdc.transferFrom(msg.sender, address(this), g.stakeAmount), "USDC failed");
+        if (g.stakeAmount > 0) {
+            if (g.useChips) {
+                euint64 stakeEnc = FHE.asEuint64(uint64(g.stakeAmount));
+                FHE.allowTransient(stakeEnc, address(chips));
+                chips.confidentialTransferFrom(msg.sender, address(this), stakeEnc);
+            } else {
+                require(usdc.transferFrom(msg.sender, address(this), g.stakeAmount), "USDC failed");
+            }
+        }
         revolver.initRevolver(gameId, msg.sender);
         emit PlayerJoined(gameId, msg.sender, idx);
     }
@@ -399,8 +436,17 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
                     if (g.stakeAmount > 0) {
                         uint256 pot = g.stakeAmount * g.playerCount;
                         uint256 fee = (pot * FEE_BPS) / 10000;
-                        require(usdc.transfer(treasury, fee), "Fee failed");
-                        require(usdc.transfer(g.winner, pot - fee), "Payout failed");
+                        if (g.useChips) {
+                            euint64 feeEnc = FHE.asEuint64(uint64(fee));
+                            euint64 winEnc = FHE.asEuint64(uint64(pot - fee));
+                            FHE.allowTransient(feeEnc, address(chips));
+                            FHE.allowTransient(winEnc, address(chips));
+                            chips.confidentialTransfer(treasury, feeEnc);
+                            chips.confidentialTransfer(g.winner, winEnc);
+                        } else {
+                            require(usdc.transfer(treasury, fee), "Fee failed");
+                            require(usdc.transfer(g.winner, pot - fee), "Payout failed");
+                        }
                     }
                     emit GameOver(gameId, g.winner);
                     return;

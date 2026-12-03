@@ -480,6 +480,19 @@
   },
   {
     "inputs": [],
+    "name": "chips",
+    "outputs": [
+      {
+        "internalType": "contract IERC7984",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "confidentialProtocolId",
     "outputs": [
       {
@@ -505,6 +518,30 @@
       }
     ],
     "name": "createGame",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "gameId",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint8",
+        "name": "characterId",
+        "type": "uint8"
+      },
+      {
+        "internalType": "uint256",
+        "name": "stakeAmount",
+        "type": "uint256"
+      }
+    ],
+    "name": "createGameWithChips",
     "outputs": [
       {
         "internalType": "uint256",
@@ -643,6 +680,11 @@
         "internalType": "uint8",
         "name": "playerCount",
         "type": "uint8"
+      },
+      {
+        "internalType": "bool",
+        "name": "useChips",
+        "type": "bool"
       }
     ],
     "stateMutability": "view",
@@ -911,6 +953,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "owner",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -1047,6 +1102,19 @@
       }
     ],
     "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "_chips",
+        "type": "address"
+      }
+    ],
+    "name": "setChips",
+    "outputs": [],
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {

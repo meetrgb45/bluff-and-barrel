@@ -10,6 +10,7 @@ import {
 import { CHARACTERS } from '../lib/characters';
 import { useGameStore } from '../stores/gameStore';
 import { getGasOverrides } from '../lib/gas';
+import { useCBluffChips } from '../hooks/useCBluffChips';
 
 type Mode = 'basic' | 'devil' | 'chaos';
 
@@ -54,6 +55,7 @@ export default function Lobby() {
   // Lock mode when it comes from the landing page (mode param present) or from an invite link
   const modeLocked = !!searchParams.get('mode') || !!searchParams.get('join');
   const [stakeInput, setStakeInput] = useState('');
+  const [stakeToken, setStakeToken] = useState<'free' | 'usdc' | 'cbluff'>('free');
   const [loading, setLoading] = useState('');
   const [error, setError] = useState('');
   const [showRules, setShowRules] = useState(false);
@@ -61,6 +63,16 @@ export default function Lobby() {
 
   const isInvite = !!searchParams.get('join');
   const modeContract = MODE_CONFIG[mode];
+  const {
+    isDeployed: chipsDeployed,
+    balance: chipsBalance,
+    canClaim: chipsCanClaim,
+    isOperator: chipsOperator,
+    busy: chipsBusy,
+    decryptBalance: decryptChipsBalance,
+    claimChips,
+    authorizeOperator,
+  } = useCBluffChips(modeContract.address);
 
   // Read stake for invite link
   useEffect(() => {
@@ -74,20 +86,33 @@ export default function Lobby() {
   const createGame = async () => {
     setLoading('Creating...'); setError('');
     try {
-      const parsed = stakeInput ? parseFloat(stakeInput) : 0;
+      const parsed = stakeToken === 'free' ? 0 : (stakeInput ? parseFloat(stakeInput) : 0);
       if (isNaN(parsed) || parsed < 0) { setError('Invalid stake amount'); setLoading(''); return; }
       const stakeAmount = BigInt(Math.floor(parsed * 1e6));
-      if (stakeAmount > 0n) {
-        setLoading('Approving USDC...');
-        const approveHash = await writeContractAsync({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [modeContract.address, stakeAmount], ...(await getGasOverrides(publicClient!)) });
-        await publicClient!.waitForTransactionReceipt({ hash: approveHash });
-        setLoading('Creating...');
+      if (stakeToken === 'cbluff' && mode === 'basic' && chipsDeployed) {
+        if (stakeAmount > 0n && !chipsOperator) {
+          setLoading('Authorizing $CBLUFF (7d)...');
+          await authorizeOperator(modeContract.address);
+          setLoading('Creating...');
+        }
+        const hash = await writeContractAsync({ address: modeContract.address, abi: modeContract.abi, functionName: 'createGameWithChips', args: [myCharacter, stakeAmount], ...(await getGasOverrides(publicClient!)) });
+        const receipt = await publicClient!.waitForTransactionReceipt({ hash });
+        const gameLogs = receipt.logs.filter(l => l.address.toLowerCase() === modeContract.address.toLowerCase() && l.topics.length >= 2);
+        const gameId = gameLogs.length > 0 ? Number(BigInt(gameLogs[0].topics[1]!)) : 0;
+        navigate(`/game/${mode}/${gameId}`);
+      } else {
+        if (stakeAmount > 0n) {
+          setLoading('Approving USDC...');
+          const approveHash = await writeContractAsync({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [modeContract.address, stakeAmount], ...(await getGasOverrides(publicClient!)) });
+          await publicClient!.waitForTransactionReceipt({ hash: approveHash });
+          setLoading('Creating...');
+        }
+        const hash = await writeContractAsync({ address: modeContract.address, abi: modeContract.abi, functionName: 'createGame', args: [myCharacter, stakeAmount], ...(await getGasOverrides(publicClient!)) });
+        const receipt = await publicClient!.waitForTransactionReceipt({ hash });
+        const gameLogs = receipt.logs.filter(l => l.address.toLowerCase() === modeContract.address.toLowerCase() && l.topics.length >= 2);
+        const gameId = gameLogs.length > 0 ? Number(BigInt(gameLogs[0].topics[1]!)) : 0;
+        navigate(`/game/${mode}/${gameId}`);
       }
-      const hash = await writeContractAsync({ address: modeContract.address, abi: modeContract.abi, functionName: 'createGame', args: [myCharacter, stakeAmount], ...(await getGasOverrides(publicClient!)) });
-      const receipt = await publicClient!.waitForTransactionReceipt({ hash });
-      const gameLogs = receipt.logs.filter(l => l.address.toLowerCase() === modeContract.address.toLowerCase() && l.topics.length >= 2);
-      const gameId = gameLogs.length > 0 ? Number(BigInt(gameLogs[0].topics[1]!)) : 0;
-      navigate(`/game/${mode}/${gameId}`);
     } catch (e: any) { setError(e.shortMessage || e.message); }
     setLoading('');
   };
@@ -99,11 +124,28 @@ export default function Lobby() {
       const stakeAmount = await publicClient!.readContract({
         address: modeContract.address, abi: modeContract.abi, functionName: 'getStakeAmount', args: [BigInt(joinId)],
       }) as bigint;
+      let isChipsGame = false;
+      if (mode === 'basic' && stakeAmount > 0n) {
+        try {
+          const gameData = await publicClient!.readContract({
+            address: modeContract.address, abi: modeContract.abi, functionName: 'games', args: [BigInt(joinId)],
+          }) as any[];
+          isChipsGame = Boolean(gameData[gameData.length - 1]);
+        } catch {}
+      }
       if (stakeAmount > 0n) {
-        setLoading('Approving USDC...');
-        const approveHash = await writeContractAsync({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [modeContract.address, stakeAmount], ...(await getGasOverrides(publicClient!)) });
-        await publicClient!.waitForTransactionReceipt({ hash: approveHash });
-        setLoading('Joining...');
+        if (isChipsGame) {
+          if (!chipsOperator) {
+            setLoading('Authorizing $CBLUFF (7d)...');
+            await authorizeOperator(modeContract.address);
+          }
+          setLoading('Joining...');
+        } else {
+          setLoading('Approving USDC...');
+          const approveHash = await writeContractAsync({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [modeContract.address, stakeAmount], ...(await getGasOverrides(publicClient!)) });
+          await publicClient!.waitForTransactionReceipt({ hash: approveHash });
+          setLoading('Joining...');
+        }
       }
       const hash = await writeContractAsync({ address: modeContract.address, abi: modeContract.abi, functionName: 'joinGame', args: [BigInt(joinId), myCharacter], ...(await getGasOverrides(publicClient!)) });
       await publicClient!.waitForTransactionReceipt({ hash });
@@ -201,6 +243,25 @@ export default function Lobby() {
                 <button onClick={() => disconnect()} style={{ fontSize: '0.6rem', color: '#8b7b5a', cursor: 'pointer', textDecoration: 'underline', background: 'none' }}>Disconnect</button>
               </div>
 
+              {chipsDeployed && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', padding: '0.4rem 0.6rem', background: 'rgba(201,168,76,0.08)', border: '1px solid rgba(201,168,76,0.25)', borderRadius: '0.35rem', fontSize: '0.7rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#c9a84c' }}>
+                    <span>$CBLUFF:</span>
+                    <strong>{chipsBalance !== null ? chipsBalance : '🔒 Encrypted'}</strong>
+                    {chipsBalance === null && (
+                      <button onClick={decryptChipsBalance} disabled={!!chipsBusy} style={{ fontSize: '0.6rem', color: '#dfd5b4', textDecoration: 'underline', background: 'none', cursor: 'pointer' }}>
+                        {chipsBusy === 'Decrypting...' ? '...' : 'Reveal'}
+                      </button>
+                    )}
+                  </div>
+                  {chipsCanClaim && (
+                    <button onClick={() => claimChips().catch((e: any) => setError(e.shortMessage || e.message))} disabled={!!chipsBusy} style={{ fontSize: '0.65rem', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', background: '#c9a84c', color: '#1a1008', fontWeight: 600, cursor: 'pointer' }}>
+                      {chipsBusy === 'Claiming...' ? '...' : '+1,000 Faucet'}
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Character carousel */}
               <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
                 <button onClick={() => setMyCharacter((myCharacter - 1 + CHARACTERS.length) % CHARACTERS.length)} style={{ width: 40, height: 40, borderRadius: '50%', background: '#2a1a0a', border: 'none', color: '#dfd5b4', fontSize: '1.3rem', cursor: 'pointer' }}>&lt;</button>
@@ -228,11 +289,43 @@ export default function Lobby() {
 
               {!isInvite && (
               <>
-              {/* Stake input */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', width: '100%' }}>
-                <span style={{ fontSize: '0.7rem', color: '#8b7b5a', whiteSpace: 'nowrap' }}>Stake (USDC)</span>
-                <input placeholder="0 = free" value={stakeInput} onChange={(e) => setStakeInput(e.target.value)}
-                  style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff', fontSize: '0.9rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset' }} />
+              {/* Stake token + amount */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', width: '100%' }}>
+                <div style={{ display: 'flex', gap: '0.35rem', width: '100%' }}>
+                  {(['free', 'usdc', ...(mode === 'basic' && chipsDeployed ? ['cbluff'] : [])] as const).map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => { setStakeToken(t as any); if (t === 'free') setStakeInput(''); }}
+                      className="btn"
+                      style={{
+                        flex: 1, fontSize: '0.7rem', padding: '0.35rem 0',
+                        opacity: stakeToken === t ? 1 : 0.45,
+                        borderColor: stakeToken === t ? '#c9a84c' : undefined,
+                      }}
+                    >
+                      {t === 'free' ? 'Free' : t === 'usdc' ? 'USDC' : '$CBLUFF 🔒'}
+                    </button>
+                  ))}
+                </div>
+                {stakeToken !== 'free' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', width: '100%' }}>
+                    <span style={{ fontSize: '0.7rem', color: '#8b7b5a', whiteSpace: 'nowrap' }}>
+                      Stake ({stakeToken === 'cbluff' ? '$CBLUFF' : 'USDC'})
+                    </span>
+                    <input placeholder="e.g. 10" value={stakeInput} onChange={(e) => setStakeInput(e.target.value)}
+                      style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff', fontSize: '0.9rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset' }} />
+                  </div>
+                )}
+                {stakeToken === 'cbluff' && !chipsOperator && (
+                  <button
+                    className="btn"
+                    style={{ width: '100%', fontSize: '0.75rem', padding: '0.4rem', borderColor: '#c9a84c', color: '#c9a84c' }}
+                    onClick={() => authorizeOperator(modeContract.address).catch((e: any) => setError(e.shortMessage || e.message))}
+                    disabled={!!chipsBusy}
+                  >
+                    {chipsBusy === 'Authorizing...' ? 'Authorizing...' : 'Authorize $CBLUFF Table (7 Days)'}
+                  </button>
+                )}
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', width: '100%' }}>
