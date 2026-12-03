@@ -1,13 +1,53 @@
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
+import { getBotStatus, fillBotsForGame } from './bots.js';
 
 const PORT = process.env.PORT || 8080;
 
-// HTTP server for health checks (keeps Render from sleeping)
+// rooms: Map<gameId, Set<ws>>
+const rooms = new Map();
+
+function notifyRoom(gameId) {
+  const room = rooms.get(String(gameId));
+  if (!room) return;
+  const payload = JSON.stringify({ type: 'stateChanged', from: 'bot' });
+  for (const peer of room) {
+    if (peer.readyState === 1) peer.send(payload);
+  }
+}
+
+// HTTP server for health checks + bot endpoints
 const server = createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok', rooms: rooms.size, uptime: process.uptime() }));
+    res.end(JSON.stringify({ status: 'ok', rooms: rooms.size, uptime: process.uptime(), bots: getBotStatus() }));
+  } else if (req.url === '/bots/status' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(getBotStatus()));
+  } else if (req.url === '/bots/fill' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', async () => {
+      try {
+        const { mode = 'basic', gameId, count = 1 } = JSON.parse(body || '{}');
+        if (gameId === undefined) throw new Error('Missing gameId');
+        const joined = await fillBotsForGame(mode, gameId, count, notifyRoom);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, joined }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: e?.message || 'Bot fill failed' }));
+      }
+    });
   } else {
     res.writeHead(404);
     res.end();
@@ -15,9 +55,6 @@ const server = createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server });
-
-// rooms: Map<gameId, Set<ws>>
-const rooms = new Map();
 
 wss.on('connection', (ws) => {
   let currentRoom = null;

@@ -198,6 +198,7 @@ export default function GameRoom() {
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [addingBot, setAddingBot] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [muted, setMuted] = useState(isMuted());
   const [triggered, setTriggered] = useState(false);
@@ -281,8 +282,6 @@ export default function GameRoom() {
     clearOutcome();
     setSpinOverlayActive(false);
   };
-
-  const iAmChallenger = players[currentTurnIndex]?.addr?.toLowerCase() === address?.toLowerCase();
 
   // Block SpinAnimation from showing until verdict overlay is fully done
   const [spinBlocked, setSpinBlocked] = useState(false);
@@ -377,6 +376,26 @@ export default function GameRoom() {
   const canStart = state === 'WaitingForPlayers' && isHost && playerCount >= 2;
   const hasClaimToChallenge = lastClaimant && lastClaimant !== '0x0000000000000000000000000000000000000000' && lastClaimant.toLowerCase() !== address?.toLowerCase();
   const hasCardsLeft = playedCards.length < (mode === 'chaos' ? 3 : 5);
+
+  const addBot = async () => {
+    setError('');
+    setAddingBot(true);
+    try {
+      const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
+      const httpUrl = wsUrl.replace(/^ws(s?):\/\//, 'http$1://');
+      const res = await fetch(`${httpUrl}/bots/fill`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode, gameId: Number(id), count: 1 }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'Bot server unavailable');
+      notifyStateChanged();
+    } catch (e: any) {
+      setError(e?.message || 'Could not add bot (set BOT_PRIVATE_KEYS on ws-server)');
+    }
+    setAddingBot(false);
+  };
 
   const startGame = async () => {
     setError(''); setLoading(true);
@@ -558,9 +577,16 @@ export default function GameRoom() {
             {canStart && <button className="btn green" style={{ fontSize: '1.1rem', padding: '0.7rem 2rem' }} onClick={startGame} disabled={loading}>{loading ? 'Dealing...' : 'Deal the Cards'}</button>}
             {error && <p style={{ color: '#ffb4ab', fontSize: '0.7rem', marginTop: '0.5rem' }}>{error}</p>}
             <p style={{ color: '#5a4a3a', fontSize: '0.65rem', marginTop: '1rem' }}>Table #{id}</p>
-            <button onClick={() => { const url = `${window.location.origin}/lobby?join=${id}&mode=${mode}`; navigator.clipboard.writeText(url); setError('Link copied!'); setTimeout(() => setError(''), 2000); }} className="btn" style={{ marginTop: '0.5rem', fontSize: '0.8rem', padding: '0.4rem 1.2rem' }}>
-              Copy Invite Link
-            </button>
+            <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'center', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+              <button onClick={() => { const url = `${window.location.origin}/lobby?join=${id}&mode=${mode}`; navigator.clipboard.writeText(url); setError('Link copied!'); setTimeout(() => setError(''), 2000); }} className="btn" style={{ fontSize: '0.8rem', padding: '0.4rem 1.2rem' }}>
+                Copy Invite Link
+              </button>
+              {isHost && playerCount < 4 && (
+                <button onClick={addBot} disabled={addingBot} className="btn" style={{ fontSize: '0.8rem', padding: '0.4rem 1.2rem', borderColor: '#c9a84c', color: '#c9a84c' }}>
+                  {addingBot ? 'Adding Bot...' : '🤖 Add Bot Opponent'}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -571,7 +597,7 @@ export default function GameRoom() {
         {state === 'Challenging' && (
           <div style={{ textAlign: 'center' }}>
             <p style={{ fontSize: '1.2rem', color: '#e94560' }}>Revealing cards...</p>
-            {iAmChallenger && !resolving && <button className="btn" style={{ marginTop: '0.8rem' }} onClick={resolveChallenge}>Reveal</button>}
+            {!resolving && <button className="btn" style={{ marginTop: '0.8rem' }} onClick={resolveChallenge}>Reveal</button>}
             {resolving && <p style={{ fontSize: '0.7rem', color: '#8b7b5a', marginTop: '0.5rem' }}>Decrypting via FHE...</p>}
           </div>
         )}
@@ -587,7 +613,11 @@ export default function GameRoom() {
                 {spinning && <p style={{ fontSize: '0.7rem', color: '#8b7b5a' }}>Resolving...</p>}
               </>
             ) : (
-              <p style={{ color: '#8b7b5a' }}>Waiting for trigger pull...</p>
+              <>
+                <p style={{ color: '#8b7b5a', marginBottom: '0.8rem' }}>Waiting for trigger pull...</p>
+                {!spinning && <button className="btn" style={{ fontSize: '0.8rem', padding: '0.45rem 1.2rem' }} onClick={resolveSpin}>Resolve Opponent / Bot Spin</button>}
+                {spinning && <p style={{ fontSize: '0.7rem', color: '#8b7b5a' }}>Resolving...</p>}
+              </>
             )}
           </div>
         )}
