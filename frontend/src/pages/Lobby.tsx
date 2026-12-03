@@ -353,6 +353,12 @@ export default function Lobby() {
           )}
 
           <p style={{ color: '#7a6a5a', fontSize: '0.65rem', marginTop: '0.3rem' }}>4 Players • FHE Encrypted • Ethereum Sepolia</p>
+          <button
+            onClick={() => navigate('/market')}
+            style={{ fontSize: '0.7rem', color: '#c9a84c', background: 'none', textDecoration: 'underline', cursor: 'pointer' }}
+          >
+            ⚡ Try 1-Min Market & Barrel Mode →
+          </button>
         </div>
       </div>
 

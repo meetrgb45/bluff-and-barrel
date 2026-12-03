@@ -1,0 +1,472 @@
+import { useEffect, useState, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
+import { useZamaSDK, useDecryptPublicValues } from '@zama-fhe/react-sdk';
+import { MARKET_BARREL_ADDRESS, MARKET_BARREL_ABI } from '../lib/contracts';
+import { fetchBtcPrice } from '../lib/btcMarket';
+import { CHARACTERS } from '../lib/characters';
+import { shortenAddress } from '../lib/cardUtils';
+import { useCBluffChips } from '../hooks/useCBluffChips';
+import { useGameStore } from '../stores/gameStore';
+
+const MARKET_STATES = ['WaitingForPlayers', 'Locking', 'Bluffing', 'Settling', 'Spinning', 'GameOver'] as const;
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
+const ZERO_BYTES32 = '0x0000000000000000000000000000000000000000000000000000000000000000';
+
+interface MarketPlayer {
+  addr: string;
+  alive: boolean;
+  characterId: number;
+  roundsWon: number;
+  hasShield: boolean;
+  usedBribe: boolean;
+  locked: boolean;
+  hasClaimed: boolean;
+  publicClaim: number;
+}
+
+function LiveSparkline({ prices, startPrice }: { prices: number[]; startPrice: number | null }) {
+  if (prices.length < 2) return <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8b7b5a', fontSize: '0.75rem' }}>Connecting live BTC/USD feed...</div>;
+  const all = startPrice ? [...prices, startPrice] : prices;
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const range = max - min || 1;
+  const w = 480, h = 90;
+  const pts = prices.map((p, i) => {
+    const x = (i / (prices.length - 1)) * w;
+    const y = h - ((p - min) / range) * (h - 12) - 6;
+    return `${x},${y}`;
+  }).join(' ');
+  const last = prices[prices.length - 1];
+  const isUp = startPrice ? last >= startPrice : last >= prices[0];
+  const color = isUp ? '#22c55e' : '#e94560';
+  const baselineY = startPrice ? h - ((startPrice - min) / range) * (h - 12) - 6 : null;
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 90, display: 'block' }} preserveAspectRatio="none">
+      {baselineY !== null && (
+        <line x1={0} y1={baselineY} x2={w} y2={baselineY} stroke="#c9a84c" strokeDasharray="4 4" strokeWidth="1" opacity={0.6} />
+      )}
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export default function MarketGameRoom() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { address, isConnected } = useAccount();
+  const publicClient = usePublicClient();
+  const { writeContractAsync } = useWriteContract();
+  const sdk = useZamaSDK();
+  const decryptPublic = useDecryptPublicValues();
+  const myCharacter = useGameStore((s) => s.myCharacter);
+
+  const isContractDeployed = MARKET_BARREL_ADDRESS.toLowerCase() !== ZERO_ADDR;
+  const {
+    isDeployed: chipsDeployed,
+    balance: chipsBalance,
+    canClaim: chipsCanClaim,
+    isOperator,
+    busy: chipsBusy,
+    decryptBalance,
+    claimChips,
+    authorizeOperator,
+  } = useCBluffChips(MARKET_BARREL_ADDRESS);
+
+  const [joinInput, setJoinInput] = useState('');
+  const [entryStakeInput, setEntryStakeInput] = useState('100');
+  const [wagerPct, setWagerPct] = useState<number>(25); // 10, 25, 50, 100 (% of 250 MAX_ROUND_BET)
+  const [selectedDir, setSelectedDir] = useState<0 | 1>(1);
+  const [loading, setLoading] = useState('');
+  const [error, setError] = useState('');
+
+  const [btcPrice, setBtcPrice] = useState<number | null>(null);
+  const [priceHistory, setPriceHistory] = useState<number[]>([]);
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+
+  // Chain state
+  const [stateIdx, setStateIdx] = useState(0);
+  const [round, setRound] = useState(0);
+  const [startPrice, setStartPrice] = useState<number | null>(null);
+  const [roundEndTime, setRoundEndTime] = useState(0);
+  const [challenger, setChallenger] = useState(ZERO_ADDR);
+  const [accused, setAccused] = useState(ZERO_ADDR);
+  const [pendingSpinner, setPendingSpinner] = useState(ZERO_ADDR);
+  const [winner, setWinner] = useState(ZERO_ADDR);
+  const [players, setPlayers] = useState<MarketPlayer[]>([]);
+
+  // Live BTC feed + 1s timer
+  useEffect(() => {
+    const tick = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    const pollPrice = async () => {
+      const p = await fetchBtcPrice();
+      if (p) {
+        setBtcPrice(p);
+        setPriceHistory((h) => [...h.slice(-59), p]);
+      }
+    };
+    pollPrice();
+    const pTimer = setInterval(pollPrice, 3000);
+    return () => { clearInterval(tick); clearInterval(pTimer); };
+  }, []);
+
+  const pollChain = useCallback(async () => {
+    if (!id || !publicClient || !isContractDeployed) return;
+    try {
+      const summary = await publicClient.readContract({
+        address: MARKET_BARREL_ADDRESS,
+        abi: MARKET_BARREL_ABI,
+        functionName: 'getGameSummary',
+        args: [BigInt(id)],
+      }) as any[];
+
+      const pCount = Number(summary[2]);
+      setStateIdx(Number(summary[0]));
+      setRound(Number(summary[1]));
+      setStartPrice(Number(summary[4]) > 0 ? Number(summary[4]) / 100 : null);
+      setRoundEndTime(Number(summary[6]));
+      setChallenger(summary[7]);
+      setAccused(summary[8]);
+      setPendingSpinner(summary[9]);
+      setWinner(summary[10]);
+
+      const plist = await Promise.all(
+        Array.from({ length: pCount }, (_, i) =>
+          publicClient.readContract({
+            address: MARKET_BARREL_ADDRESS,
+            abi: MARKET_BARREL_ABI,
+            functionName: 'getPlayer',
+            args: [BigInt(id), i],
+          })
+        )
+      ) as any[][];
+
+      setPlayers(plist.map((p) => ({
+        addr: p[0],
+        alive: p[1],
+        characterId: Number(p[2]),
+        roundsWon: Number(p[3]),
+        hasShield: p[4],
+        usedBribe: p[5],
+        locked: p[6],
+        hasClaimed: p[7],
+        publicClaim: Number(p[8]),
+      })));
+    } catch {}
+  }, [id, publicClient, isContractDeployed]);
+
+  useEffect(() => {
+    pollChain();
+    const t = setInterval(pollChain, 2000);
+    return () => clearInterval(t);
+  }, [pollChain]);
+
+  const runTx = async (label: string, fn: () => Promise<`0x${string}`>) => {
+    setError('');
+    setLoading(label);
+    try {
+      const hash = await fn();
+      await publicClient!.waitForTransactionReceipt({ hash });
+      await pollChain();
+    } catch (e: any) {
+      setError(e?.shortMessage || e?.message || 'Transaction failed');
+    }
+    setLoading('');
+  };
+
+  // ── Lobby view when no :id ──────────────────────────────────────────────────
+  if (!id) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+        <div className="paperboard-panel" style={{ width: 460, padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h2 style={{ margin: 0, color: '#c9a84c' }}>⚡ Market & Barrel (1-Min)</h2>
+            <button className="btn" style={{ fontSize: '0.7rem', padding: '0.3rem 0.6rem' }} onClick={() => navigate('/lobby')}>← Lobby</button>
+          </div>
+          <p style={{ fontSize: '0.75rem', color: '#8b7b5a', margin: 0 }}>
+            60-second live BTC candle rounds. Lock encrypted UP/DOWN calls + encrypted $CBLUFF wagers, bluff opponents, and survive the revolver.
+          </p>
+
+          {!isContractDeployed && (
+            <div style={{ padding: '0.6rem', borderRadius: '0.35rem', background: 'rgba(201,168,76,0.12)', border: '1px solid #c9a84c40', fontSize: '0.7rem', color: '#dfd5b4' }}>
+              Set <code>VITE_MARKET_BARREL_ADDRESS</code> and <code>VITE_CBLUFF_ADDRESS</code> in <code>frontend/.env</code> after deploying to Sepolia.
+            </div>
+          )}
+
+          {isConnected && chipsDeployed && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.7rem', background: 'rgba(201,168,76,0.08)', border: '1px solid rgba(201,168,76,0.25)', borderRadius: '0.35rem', fontSize: '0.75rem' }}>
+              <span style={{ color: '#c9a84c' }}>
+                $CBLUFF: <strong>{chipsBalance ?? '🔒 Encrypted'}</strong>{' '}
+                {chipsBalance === null && <button onClick={decryptBalance} style={{ fontSize: '0.65rem', color: '#dfd5b4', textDecoration: 'underline', background: 'none', cursor: 'pointer' }}>Reveal</button>}
+              </span>
+              {chipsCanClaim && (
+                <button onClick={() => claimChips().catch((e: any) => setError(e.shortMessage || e.message))} disabled={!!chipsBusy} style={{ fontSize: '0.65rem', padding: '0.25rem 0.5rem', borderRadius: '0.25rem', background: '#c9a84c', color: '#1a1008', fontWeight: 600, cursor: 'pointer' }}>
+                  +1,000 Faucet
+                </button>
+              )}
+            </div>
+          )}
+
+          {isContractDeployed && !isOperator && isConnected && (
+            <button className="btn" style={{ borderColor: '#c9a84c', color: '#c9a84c' }} disabled={!!chipsBusy}
+              onClick={() => authorizeOperator(MARKET_BARREL_ADDRESS).catch((e: any) => setError(e.shortMessage || e.message))}>
+              {chipsBusy === 'Authorizing...' ? 'Authorizing...' : 'Authorize $CBLUFF (7 Days)'}
+            </button>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <span style={{ fontSize: '0.75rem', color: '#8b7b5a' }}>Entry ($CBLUFF)</span>
+            <input value={entryStakeInput} onChange={(e) => setEntryStakeInput(e.target.value)} style={{ flex: 1, padding: '0.45rem 0.7rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff' }} />
+          </div>
+
+          <button className="btn green" disabled={!isContractDeployed || !!loading} onClick={() => runTx('Creating...', async () => {
+            const stake = BigInt(Math.floor((parseFloat(entryStakeInput) || 0) * 1e6));
+            const hash = await writeContractAsync({
+              address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+              functionName: 'createGame', args: [myCharacter, stake],
+            });
+            const rec = await publicClient!.waitForTransactionReceipt({ hash });
+            const log = rec.logs.find(l => l.address.toLowerCase() === MARKET_BARREL_ADDRESS.toLowerCase() && l.topics.length >= 2);
+            const gid = log ? Number(BigInt(log.topics[1]!)) : 0;
+            navigate(`/market/${gid}`);
+            return hash;
+          })}>
+            {loading || 'Create Market Table'}
+          </button>
+
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <input placeholder="Table #" value={joinInput} onChange={(e) => setJoinInput(e.target.value)} style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff' }} />
+            <button className="btn" disabled={!isContractDeployed || !joinInput || !!loading} onClick={() => runTx('Joining...', async () => {
+              const hash = await writeContractAsync({
+                address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                functionName: 'joinGame', args: [BigInt(joinInput), myCharacter],
+              });
+              await publicClient!.waitForTransactionReceipt({ hash });
+              navigate(`/market/${joinInput}`);
+              return hash;
+            })}>Join</button>
+          </div>
+          {error && <p style={{ fontSize: '0.7rem', color: '#ffb4ab', margin: 0 }}>{error}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Active Game Table ───────────────────────────────────────────────────────
+  const stateName = MARKET_STATES[stateIdx] || 'WaitingForPlayers';
+  const myPlayer = players.find((p) => p.addr.toLowerCase() === address?.toLowerCase());
+  const isHost = players[0]?.addr?.toLowerCase() === address?.toLowerCase();
+  const secsLeft = Math.max(0, roundEndTime - nowSec);
+  const maxRoundBet = 250; // $CBLUFF
+  const wagerDisplay = Math.max(10, Math.round((maxRoundBet * wagerPct) / 100));
+
+  return (
+    <div style={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#0f0a06' }}>
+      {/* Top Bar */}
+      <nav style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 1.2rem', borderBottom: '1px solid #3a2a1a', background: 'rgba(0,0,0,0.4)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+          <button className="btn" style={{ fontSize: '0.7rem', padding: '0.25rem 0.6rem' }} onClick={() => navigate('/market')}>← Exit</button>
+          <span style={{ fontSize: '0.8rem', color: '#c9a84c' }}>MARKET #{id} · Round {round}</span>
+          <span style={{ fontSize: '0.7rem', color: '#8b7b5a' }}>{stateName}</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <span style={{ fontSize: '0.85rem', color: '#dfd5b4', fontFamily: 'monospace' }}>
+            BTC {btcPrice ? `$${btcPrice.toLocaleString()}` : '...'}
+          </span>
+          {roundEndTime > 0 && (
+            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: secsLeft <= 10 ? '#e94560' : '#22c55e' }}>
+              ⏱ {secsLeft}s
+            </span>
+          )}
+        </div>
+      </nav>
+
+      {/* Progress Bar */}
+      {roundEndTime > 0 && (
+        <div style={{ width: '100%', height: 4, background: '#2a1a0a' }}>
+          <div style={{ width: `${Math.min(100, (secsLeft / 60) * 100)}%`, height: '100%', background: secsLeft <= 10 ? '#e94560' : '#c9a84c', transition: 'width 1s linear' }} />
+        </div>
+      )}
+
+      {/* Opponents */}
+      <div style={{ display: 'flex', justifyContent: 'center', gap: '1.5rem', padding: '0.9rem', flexWrap: 'wrap' }}>
+        {players.filter((p) => p.addr.toLowerCase() !== address?.toLowerCase()).map((p, i) => {
+          const char = CHARACTERS[p.characterId % CHARACTERS.length];
+          const canChallenge = stateName === 'Bluffing' && p.alive && p.hasClaimed && challenger === ZERO_ADDR && secsLeft > 0;
+          return (
+            <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem', opacity: p.alive ? 1 : 0.4, padding: '0.5rem 0.8rem', borderRadius: '0.5rem', border: '1px solid #3a2a1a', background: 'rgba(255,255,255,0.02)' }}>
+              <img src={p.alive ? char.img : char.dead} alt={char.name} style={{ width: 64, height: 64, borderRadius: '0.4rem' }} />
+              <span style={{ fontSize: '0.75rem', color: '#dfd5b4' }}>{char.name} ({shortenAddress(p.addr)})</span>
+              <div style={{ display: 'flex', gap: '0.35rem', fontSize: '0.65rem' }}>
+                <span>{p.locked ? '🔒 Locked' : '⏳'}</span>
+                {p.hasShield && <span>🛡️</span>}
+                {p.hasClaimed && (
+                  <span style={{ color: p.publicClaim === 1 ? '#22c55e' : '#e94560', fontWeight: 700 }}>
+                    {p.publicClaim === 1 ? '▲ BULL' : '▼ BEAR'}
+                  </span>
+                )}
+              </div>
+              {canChallenge && (
+                <button className="btn red" style={{ fontSize: '0.65rem', padding: '0.2rem 0.6rem' }} disabled={!!loading}
+                  onClick={() => runTx('Calling LIAR...', () => writeContractAsync({
+                    address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                    functionName: 'callLiar', args: [BigInt(id), p.addr as `0x${string}`],
+                  }))}>
+                  CALL LIAR!
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Center Chart & Phase Controls */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '0 1.5rem', gap: '0.8rem' }}>
+        <div style={{ width: '100%', maxWidth: 520, padding: '0.8rem', borderRadius: '0.6rem', background: 'rgba(201,168,76,0.05)', border: '1px solid #3a2a1a' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: '#8b7b5a', marginBottom: '0.4rem' }}>
+            <span>Start: {startPrice ? `$${startPrice.toLocaleString()}` : 'Waiting'}</span>
+            <span>{challenger !== ZERO_ADDR ? `🔥 Challenge: ${shortenAddress(challenger)} vs ${shortenAddress(accused)}` : '1-Min Live Candle'}</span>
+          </div>
+          <LiveSparkline prices={priceHistory} startPrice={startPrice} />
+        </div>
+
+        {stateName === 'WaitingForPlayers' && (
+          <div style={{ textAlign: 'center' }}>
+            <p style={{ color: '#c9a84c', fontSize: '0.9rem' }}>Waiting for players ({players.length}/4)...</p>
+            {isHost && players.length >= 2 && (
+              <button className="btn green" disabled={!!loading} onClick={() => runTx('Starting...', () => writeContractAsync({
+                address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                functionName: 'startGame', args: [BigInt(id), []],
+              }))}>Start 1-Min Market</button>
+            )}
+          </div>
+        )}
+
+        {(stateName === 'Locking' || stateName === 'Bluffing') && secsLeft === 0 && (
+          <button className="btn green" disabled={!!loading} onClick={() => runTx('Settling candle...', () => writeContractAsync({
+            address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+            functionName: 'settleMarketRound', args: [BigInt(id), []],
+          }))}>
+            {loading || 'Settle 60s Candle'}
+          </button>
+        )}
+
+        {stateName === 'Settling' && (
+          <button className="btn red" disabled={!!loading} onClick={() => runTx('Resolving KMS proof...', async () => {
+            const handle = await publicClient!.readContract({
+              address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+              functionName: 'getPendingChallengeHandle', args: [BigInt(id)],
+            }) as `0x${string}`;
+            if (!handle || handle === ZERO_BYTES32) throw new Error('No challenge handle');
+            const dec = await decryptPublic.mutateAsync([handle]);
+            return writeContractAsync({
+              address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+              functionName: 'publishMarketResult', args: [BigInt(id), dec.abiEncodedClearValues, dec.decryptionProof],
+            });
+          })}>
+            {loading || 'Reveal & Resolve Challenge (KMS)'}
+          </button>
+        )}
+
+        {stateName === 'Spinning' && (
+          <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '0.6rem', alignItems: 'center' }}>
+            <p style={{ color: '#e94560', fontSize: '1rem', margin: 0 }}>
+              {pendingSpinner.toLowerCase() === address?.toLowerCase() ? 'Your turn to pull the trigger!' : `Waiting for ${shortenAddress(pendingSpinner)} to spin...`}
+            </p>
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button className="btn red" disabled={!!loading} onClick={() => runTx('Pulling trigger...', async () => {
+                const handle = await publicClient!.readContract({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                  functionName: 'getPendingSpinHandle', args: [BigInt(id)],
+                }) as `0x${string}`;
+                const dec = await decryptPublic.mutateAsync([handle]);
+                return writeContractAsync({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                  functionName: 'publishSpinResult', args: [BigInt(id), dec.abiEncodedClearValues, dec.decryptionProof, []],
+                });
+              })}>Pull Trigger</button>
+
+              {pendingSpinner.toLowerCase() === address?.toLowerCase() && !myPlayer?.usedBribe && (
+                <button className="btn" disabled={!!loading} onClick={() => runTx('Bribing dealer...', () => writeContractAsync({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                  functionName: 'bribeDealer', args: [BigInt(id), []],
+                }))}>💸 Bribe (500 $CBLUFF)</button>
+              )}
+
+              {pendingSpinner.toLowerCase() !== address?.toLowerCase() && (
+                <button className="btn" disabled={!!loading} onClick={() => runTx('Forcing double spin...', () => writeContractAsync({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                  functionName: 'forceDoubleSpin', args: [BigInt(id)],
+                }))}>💀 Force Double Spin (250)</button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {stateName === 'GameOver' && (
+          <div style={{ textAlign: 'center' }}>
+            <h2 style={{ color: '#c9a84c' }}>WINNER: {shortenAddress(winner)}</h2>
+            <button className="btn green" onClick={() => navigate('/market')}>Play Again</button>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Player Controls */}
+      {myPlayer?.alive && (stateName === 'Locking' || stateName === 'Bluffing') && (
+        <div style={{ padding: '0.9rem 1.5rem', borderTop: '1px solid #3a2a1a', background: 'rgba(0,0,0,0.6)', display: 'flex', flexDirection: 'column', gap: '0.6rem', alignItems: 'center' }}>
+          {!myPlayer.locked ? (
+            <>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+                <button className={`btn ${selectedDir === 1 ? 'green' : ''}`} style={{ opacity: selectedDir === 1 ? 1 : 0.5 }} onClick={() => setSelectedDir(1)}>▲ BULL</button>
+                <button className={`btn ${selectedDir === 0 ? 'red' : ''}`} style={{ opacity: selectedDir === 0 ? 1 : 0.5 }} onClick={() => setSelectedDir(0)}>▼ BEAR</button>
+                {[10, 25, 50, 100].map((pct) => (
+                  <button key={pct} className="btn" style={{ fontSize: '0.7rem', padding: '0.35rem 0.6rem', borderColor: wagerPct === pct ? '#c9a84c' : undefined, opacity: wagerPct === pct ? 1 : 0.5 }} onClick={() => setWagerPct(pct)}>
+                    {pct === 100 ? 'MAX' : `${pct}%`}
+                  </button>
+                ))}
+                <button className="btn green" disabled={!!loading || !sdk} onClick={() => runTx('Encrypting & locking...', async () => {
+                  const wagerRaw = BigInt(wagerDisplay) * 1_000_000n;
+                  const { encryptedValues, inputProof } = await sdk!.encrypt({
+                    values: [
+                      { type: 'euint8', value: BigInt(selectedDir) },
+                      { type: 'euint64', value: wagerRaw },
+                    ],
+                    contractAddress: MARKET_BARREL_ADDRESS,
+                    userAddress: address!,
+                  });
+                  return writeContractAsync({
+                    address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                    functionName: 'lockPrediction',
+                    args: [BigInt(id), encryptedValues[0], encryptedValues[1], inputProof],
+                  });
+                })}>
+                  {loading || `🔒 Lock ${wagerDisplay} $CBLUFF`}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.75rem', color: '#abcfb8' }}>🔒 Locked</span>
+              <button className="btn green" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
+                onClick={() => runTx('Claiming BULL...', () => writeContractAsync({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 1],
+                }))}>Claim ▲ BULL</button>
+              <button className="btn red" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
+                onClick={() => runTx('Claiming BEAR...', () => writeContractAsync({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 0],
+                }))}>Claim ▼ BEAR</button>
+              {!myPlayer.hasShield && (
+                <button className="btn" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem', borderColor: '#c9a84c', color: '#c9a84c' }} disabled={!!loading}
+                  onClick={() => runTx('Buying Shield...', () => writeContractAsync({
+                    address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'buyShield', args: [BigInt(id)],
+                  }))}>🛡️ Buy Shield (300)</button>
+              )}
+            </div>
+          )}
+          {error && <p style={{ fontSize: '0.7rem', color: '#ffb4ab', margin: 0 }}>{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}

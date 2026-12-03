@@ -12,6 +12,7 @@ import Lobby from './pages/Lobby';
 import GameRoom from './pages/GameRoom';
 import Roadmap from './pages/Roadmap';
 import BtcMarket from './pages/BtcMarket';
+import MarketGameRoom from './pages/MarketGameRoom';
 
 const queryClient = new QueryClient();
 
@@ -95,7 +96,8 @@ export default function App() {
                 <Route path="/lobby" element={<Lobby />} />
                 <Route path="/roadmap" element={<Roadmap />} />
                 <Route path="/btc-market" element={<BtcMarket />} />
-                <Route path="/btc-market" element={<BtcMarket />} />
+                <Route path="/market" element={<MarketGameRoom />} />
+                <Route path="/market/:id" element={<MarketGameRoom />} />
                 <Route path="/game/:mode/:id" element={<GameRoom />} />
               </Routes>
             </NetworkGuard>

@@ -21,6 +21,8 @@ const CONTRACTS = [
   'LiarsBarChaosDeck.sol/LiarsBarChaosDeck',
   'BtcMiniMarket.sol/BtcMiniMarket',
   'CBluffChips.sol/CBluffChips',
+  'MarketBarrelGame.sol/MarketBarrelGame',
+  'MockPriceOracle.sol/MockPriceOracle',
 ];
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
