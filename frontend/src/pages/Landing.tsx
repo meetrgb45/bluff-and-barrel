@@ -78,7 +78,7 @@ export default function Landing() {
         {/* Game Mode Cards — 3 card modes only */}
         <section style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.5rem', marginBottom: '4rem' }}>
 
-          {/* Basic Mode — LIVE */}
+          {/* Bluff & Barrel — LIVE (Basic, Devil, Chaos) */}
           <div style={{ position: 'relative', borderRadius: '0.75rem', overflow: 'hidden' }}>
             <div style={{ position: 'absolute', inset: -2, background: 'linear-gradient(to bottom, #c9a84c, #8a6420)', borderRadius: '0.85rem', opacity: 0.6, filter: 'blur(2px)' }} />
             <div style={{ position: 'relative', background: '#1a110d', borderRadius: '0.75rem', padding: '1.5rem', border: '1px solid rgba(201,168,76,0.3)', boxShadow: '0 0 20px rgba(201,168,76,0.15)', display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -87,67 +87,59 @@ export default function Landing() {
               </div>
               <div style={{ width: '100%', aspectRatio: '4/3', background: '#251f12', borderRadius: '0.5rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <div style={{ display: 'flex' }}>
-                  {['ace1', 'king1', 'queen1'].map((c, i) => (
+                  {['ace1', 'devil1', 'chaos1'].map((c, i) => (
                     <div key={i} className="playing-card" style={{ backgroundImage: `url(/playing_card/${c}.png)`, width: '3.5rem', transform: `rotate(${(i-1)*8}deg)`, marginLeft: i > 0 ? '-1rem' : 0 }} />
                   ))}
                 </div>
               </div>
-              <h3 style={{ fontSize: '1.3rem', color: '#c9a84c', marginBottom: '0.4rem' }}>Basic Mode</h3>
+              <h3 style={{ fontSize: '1.3rem', color: '#c9a84c', marginBottom: '0.4rem' }}>Bluff & Barrel</h3>
               <p style={{ fontSize: '0.75rem', color: '#8b7b5a', marginBottom: '0.5rem', lineHeight: 1.5 }}>
-                5 cards each — Ace, King, Queen, Joker. Play face-down claiming they're the target. Jokers are always wild. Get caught lying? Face the revolver.
+                Includes <strong style={{ color: '#dfd5b4' }}>Normal (Basic), Devil &amp; Chaos</strong> modes. Play cards face-down, bluff your opponents, or face Russian Roulette.
               </p>
-              <p style={{ fontSize: '0.65rem', color: '#5a4a3a', marginBottom: '1rem', flex: 1 }}>4 players · USDC stakes · FHE-encrypted hands</p>
+              <p style={{ fontSize: '0.65rem', color: '#5a4a3a', marginBottom: '1rem', flex: 1 }}>2–4 players · USDC &amp; $CBLUFF · FHE-encrypted hands</p>
               <button className="btn green" style={{ width: '100%', fontSize: '1rem', padding: '0.7rem' }} onClick={() => navigate('/lobby')}>
                 PLAY NOW
               </button>
             </div>
           </div>
 
-          {/* Devil Mode — LIVE */}
+          {/* Market & Barrel — LIVE (1-Min Encrypted BTC Market) */}
           <div style={{ position: 'relative', borderRadius: '0.75rem', overflow: 'hidden' }}>
-            <div style={{ position: 'absolute', inset: -2, background: 'linear-gradient(to bottom, #e94560, #8b1a1a)', borderRadius: '0.85rem', opacity: 0.6, filter: 'blur(2px)' }} />
-            <div style={{ position: 'relative', background: '#1a110d', borderRadius: '0.75rem', padding: '1.5rem', border: '1px solid rgba(233,69,96,0.3)', boxShadow: '0 0 20px rgba(233,69,96,0.15)', display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div style={{ position: 'absolute', inset: -2, background: 'linear-gradient(to bottom, #22c55e, #14532d)', borderRadius: '0.85rem', opacity: 0.6, filter: 'blur(2px)' }} />
+            <div style={{ position: 'relative', background: '#1a110d', borderRadius: '0.75rem', padding: '1.5rem', border: '1px solid rgba(34,197,94,0.35)', boxShadow: '0 0 20px rgba(34,197,94,0.15)', display: 'flex', flexDirection: 'column', height: '100%' }}>
               <div style={{ marginBottom: '1rem' }}>
-                <span style={{ background: '#e94560', color: '#fff', padding: '0.2rem 0.6rem', fontSize: '0.7rem', fontWeight: 'bold', letterSpacing: '0.1em' }}>LIVE</span>
+                <span style={{ background: '#22c55e', color: '#0f1f14', padding: '0.2rem 0.6rem', fontSize: '0.7rem', fontWeight: 'bold', letterSpacing: '0.1em' }}>LIVE · 1-MIN</span>
               </div>
-              <div style={{ width: '100%', aspectRatio: '4/3', background: '#251f12', borderRadius: '0.5rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ display: 'flex' }}>
-                  {['king1', 'devil1', 'queen1'].map((c, i) => (
-                    <div key={i} className="playing-card" style={{ backgroundImage: `url(/playing_card/${c}.png)`, width: '3.5rem', transform: `rotate(${(i-1)*8}deg)`, marginLeft: i > 0 ? '-1rem' : 0 }} />
-                  ))}
-                </div>
+              <div style={{ width: '100%', aspectRatio: '4/3', background: '#251f12', borderRadius: '0.5rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                <img src="/btc-market.png" alt="Market & Barrel" style={{ width: '75%', height: '75%', objectFit: 'contain' }} />
               </div>
-              <h3 style={{ fontSize: '1.3rem', color: '#e94560', marginBottom: '0.4rem' }}>Devil Mode</h3>
+              <h3 style={{ fontSize: '1.3rem', color: '#22c55e', marginBottom: '0.4rem' }}>Market & Barrel</h3>
               <p style={{ fontSize: '0.75rem', color: '#8b7b5a', marginBottom: '0.5rem', lineHeight: 1.5 }}>
-                One Devil card lurks among 20. Play it alone and force every other player to face the barrel simultaneously. The Devil player is safe.
+                60-second live BTC/USD rounds. Lock encrypted UP/DOWN calls + $CBLUFF wagers, bluff the table, and settle via Pyth Pull Oracle.
               </p>
-              <p style={{ fontSize: '0.65rem', color: '#5a4a3a', marginBottom: '1rem', flex: 1 }}>4 players · Devil retribution · Multi-spin chaos</p>
-              <button className="btn" style={{ width: '100%', fontSize: '1rem', padding: '0.7rem', borderColor: '#e94560', color: '#e94560' }} onClick={() => navigate('/lobby?mode=devil')}>
+              <p style={{ fontSize: '0.65rem', color: '#5a4a3a', marginBottom: '1rem', flex: 1 }}>2–4 players · $CBLUFF wagers · Shields &amp; Bribes</p>
+              <button className="btn green" style={{ width: '100%', fontSize: '1rem', padding: '0.7rem' }} onClick={() => navigate('/market')}>
                 PLAY NOW
               </button>
             </div>
           </div>
 
-          {/* Chaos Mode — COMING SOON */}
-          <div style={{ position: 'relative', borderRadius: '0.75rem', overflow: 'hidden', opacity: 0.6 }}>
+          {/* Slot & Barrel — COMING SOON */}
+          <div style={{ position: 'relative', borderRadius: '0.75rem', overflow: 'hidden', opacity: 0.7 }}>
             <div style={{ position: 'absolute', inset: -2, background: 'linear-gradient(to bottom, #a855f7, #6b1a8b)', borderRadius: '0.85rem', opacity: 0.3, filter: 'blur(2px)' }} />
-            <div style={{ position: 'relative', background: '#1a110d', borderRadius: '0.75rem', padding: '1.5rem', border: '1px solid rgba(168,85,247,0.15)', display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div style={{ position: 'relative', background: '#1a110d', borderRadius: '0.75rem', padding: '1.5rem', border: '1px solid rgba(168,85,247,0.2)', display: 'flex', flexDirection: 'column', height: '100%' }}>
               <div style={{ marginBottom: '1rem' }}>
                 <span style={{ background: '#3a2a4a', color: '#a855f7', padding: '0.2rem 0.6rem', fontSize: '0.7rem', fontWeight: 'bold', letterSpacing: '0.1em', border: '1px solid #a855f730' }}>COMING SOON</span>
               </div>
-              <div style={{ width: '100%', aspectRatio: '4/3', background: '#251f12', borderRadius: '0.5rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ display: 'flex' }}>
-                  {['master1', 'chaos1', 'king1'].map((c, i) => (
-                    <div key={i} className="playing-card" style={{ backgroundImage: `url(/playing_card/${c}.png)`, width: '3.5rem', transform: `rotate(${(i-1)*8}deg)`, marginLeft: i > 0 ? '-1rem' : 0, filter: 'grayscale(0.6)' }} />
-                  ))}
-                </div>
+              <div style={{ width: '100%', aspectRatio: '4/3', background: '#251f12', borderRadius: '0.5rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                <img src="/slot-barrel.png" alt="Slot & Barrel" style={{ width: '75%', height: '75%', objectFit: 'contain', filter: 'grayscale(0.35)' }} />
               </div>
-              <h3 style={{ fontSize: '1.3rem', color: '#6b4a8b', marginBottom: '0.4rem' }}>Chaos Mode</h3>
-              <p style={{ fontSize: '0.75rem', color: '#5a4a6a', marginBottom: '0.5rem', lineHeight: 1.5 }}>
-                3 cards each — King, Queen, Master, Chaos. Winners shoot opponents. The Master flips blame. The Chaos card triggers a simultaneous all-player firefight.
+              <h3 style={{ fontSize: '1.3rem', color: '#a855f7', marginBottom: '0.4rem' }}>Slot & Barrel</h3>
+              <p style={{ fontSize: '0.75rem', color: '#8b7b5a', marginBottom: '0.5rem', lineHeight: 1.5 }}>
+                3 FHE-encrypted slot reels per player. Claim your symbol count — 777 is wild, and Skulls trigger a 2-chamber Death Spin.
               </p>
-              <p style={{ fontSize: '0.65rem', color: '#3a2a4a', marginBottom: '1rem', flex: 1 }}>Under development — coming soon</p>
-              <button className="btn" style={{ width: '100%', fontSize: '1rem', padding: '0.7rem', borderColor: '#3a2a4a', color: '#5a4a6a', cursor: 'not-allowed', opacity: 0.5 }} disabled>
+              <p style={{ fontSize: '0.65rem', color: '#5a4a3a', marginBottom: '1rem', flex: 1 }}>Next in roadmap — encrypted reels</p>
+              <button className="btn" style={{ width: '100%', fontSize: '1rem', padding: '0.7rem', opacity: 0.6, cursor: 'not-allowed' }} disabled>
                 COMING SOON
               </button>
             </div>

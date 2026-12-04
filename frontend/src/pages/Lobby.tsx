@@ -244,18 +244,18 @@ export default function Lobby() {
               </div>
 
               {chipsDeployed && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', padding: '0.4rem 0.6rem', background: 'rgba(201,168,76,0.08)', border: '1px solid rgba(201,168,76,0.25)', borderRadius: '0.35rem', fontSize: '0.7rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#c9a84c' }}>
-                    <span>$CBLUFF:</span>
-                    <strong>{chipsBalance !== null ? chipsBalance : '🔒 Encrypted'}</strong>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', padding: '0.45rem 0.7rem', background: '#2a1a0a', border: '1px solid #5a4a3a', borderRadius: '0.4rem', fontSize: '0.72rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#fff7db' }}>
+                    <span style={{ color: '#c9a84c' }}>$CBLUFF:</span>
+                    <strong>{chipsBalance !== null ? chipsBalance : 'Encrypted'}</strong>
                     {chipsBalance === null && (
-                      <button onClick={decryptChipsBalance} disabled={!!chipsBusy} style={{ fontSize: '0.6rem', color: '#dfd5b4', textDecoration: 'underline', background: 'none', cursor: 'pointer' }}>
+                      <button onClick={decryptChipsBalance} disabled={!!chipsBusy} style={{ fontSize: '0.65rem', color: '#c9a84c', textDecoration: 'underline', background: 'none', cursor: 'pointer' }}>
                         {chipsBusy === 'Decrypting...' ? '...' : 'Reveal'}
                       </button>
                     )}
                   </div>
                   {chipsCanClaim && (
-                    <button onClick={() => claimChips().catch((e: any) => setError(e.shortMessage || e.message))} disabled={!!chipsBusy} style={{ fontSize: '0.65rem', padding: '0.2rem 0.5rem', borderRadius: '0.25rem', background: '#c9a84c', color: '#1a1008', fontWeight: 600, cursor: 'pointer' }}>
+                    <button onClick={() => claimChips().catch((e: any) => setError(e.shortMessage || e.message))} disabled={!!chipsBusy} className="btn green" style={{ fontSize: '0.65rem', padding: '0.2rem 0.55rem' }}>
                       {chipsBusy === 'Claiming...' ? '...' : '+1,000 Faucet'}
                     </button>
                   )}
@@ -296,20 +296,19 @@ export default function Lobby() {
                     <button
                       key={t}
                       onClick={() => { setStakeToken(t as any); if (t === 'free') setStakeInput(''); }}
-                      className="btn"
+                      className={`btn ${stakeToken === t ? 'green' : ''}`}
                       style={{
-                        flex: 1, fontSize: '0.7rem', padding: '0.35rem 0',
-                        opacity: stakeToken === t ? 1 : 0.45,
-                        borderColor: stakeToken === t ? '#c9a84c' : undefined,
+                        flex: 1, fontSize: '0.75rem', padding: '0.4rem 0',
+                        opacity: stakeToken === t ? 1 : 0.65,
                       }}
                     >
-                      {t === 'free' ? 'Free' : t === 'usdc' ? 'USDC' : '$CBLUFF 🔒'}
+                      {t === 'free' ? 'Free' : t === 'usdc' ? 'USDC' : '$CBLUFF'}
                     </button>
                   ))}
                 </div>
                 {stakeToken !== 'free' && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', width: '100%' }}>
-                    <span style={{ fontSize: '0.7rem', color: '#8b7b5a', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: '0.75rem', color: '#39361a', whiteSpace: 'nowrap' }}>
                       Stake ({stakeToken === 'cbluff' ? '$CBLUFF' : 'USDC'})
                     </span>
                     <input placeholder="e.g. 10" value={stakeInput} onChange={(e) => setStakeInput(e.target.value)}
@@ -319,7 +318,7 @@ export default function Lobby() {
                 {stakeToken === 'cbluff' && !chipsOperator && (
                   <button
                     className="btn"
-                    style={{ width: '100%', fontSize: '0.75rem', padding: '0.4rem', borderColor: '#c9a84c', color: '#c9a84c' }}
+                    style={{ width: '100%', fontSize: '0.8rem', padding: '0.45rem' }}
                     onClick={() => authorizeOperator(modeContract.address).catch((e: any) => setError(e.shortMessage || e.message))}
                     disabled={!!chipsBusy}
                   >
@@ -352,12 +351,13 @@ export default function Lobby() {
             </>
           )}
 
-          <p style={{ color: '#7a6a5a', fontSize: '0.65rem', marginTop: '0.3rem' }}>4 Players • FHE Encrypted • Ethereum Sepolia</p>
+          <p style={{ color: '#39361a', fontSize: '0.7rem', marginTop: '0.3rem' }}>4 Players • FHE Encrypted • Ethereum Sepolia</p>
           <button
             onClick={() => navigate('/market')}
-            style={{ fontSize: '0.7rem', color: '#c9a84c', background: 'none', textDecoration: 'underline', cursor: 'pointer' }}
+            className="btn"
+            style={{ fontSize: '0.75rem', padding: '0.35rem 0.9rem' }}
           >
-            ⚡ Try 1-Min Market & Barrel Mode →
+            Market &amp; Barrel (1-Min Mode) →
           </button>
         </div>
       </div>

@@ -179,30 +179,50 @@ export default function MarketGameRoom() {
   // ── Lobby view when no :id ──────────────────────────────────────────────────
   if (!id) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
-        <div className="paperboard-panel" style={{ width: 460, padding: '2rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h2 style={{ margin: 0, color: '#c9a84c' }}>⚡ Market & Barrel (1-Min)</h2>
-            <button className="btn" style={{ fontSize: '0.7rem', padding: '0.3rem 0.6rem' }} onClick={() => navigate('/lobby')}>← Lobby</button>
+      <div style={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+        <div className="cards-bg">
+          {[
+            { card: 'ace1', left: '3%', top: '15%', rot: '-12deg' },
+            { card: 'king1', left: '88%', top: '8%', rot: '15deg' },
+            { card: 'queen1', left: '80%', top: '60%', rot: '-10deg' },
+            { card: 'joker1', left: '8%', top: '65%', rot: '22deg' },
+          ].map((c, i) => (
+            <div key={i} className="floating-card static" style={{ backgroundImage: `url(/playing_card/${c.card}.png)`, left: c.left, top: c.top, ['--rot' as any]: c.rot }} />
+          ))}
+        </div>
+
+        <div className="paperboard-panel" style={{ position: 'relative', zIndex: 10, width: 440, padding: '2rem', paddingTop: '5rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+          <div style={{ position: 'absolute', top: '-3rem', left: 0, width: '100%', display: 'flex', justifyContent: 'center' }}>
+            <div className="game-logo" style={{ position: 'relative' }}>
+              <h1 style={{ margin: '2.5rem 3rem', fontSize: '1.5rem', color: '#fff7db', textShadow: '0 0 1px #402011, 0 1px 1px #b27e66, 0 1px 2px #311208, 0 3px 8px #642b18' }}>
+                Market &amp; Barrel
+              </h1>
+              <img src="/banner.png" alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', zIndex: -1, filter: 'drop-shadow(0 1px 1px #604c3d) drop-shadow(0 0 2px #281503) drop-shadow(0 4px 16px #361e08)' }} />
+            </div>
           </div>
-          <p style={{ fontSize: '0.75rem', color: '#8b7b5a', margin: 0 }}>
-            60-second live BTC candle rounds. Lock encrypted UP/DOWN calls + encrypted $CBLUFF wagers, bluff opponents, and survive the revolver.
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.8rem', color: '#39361a', fontWeight: 600 }}>1-Minute Encrypted BTC Mode</span>
+            <button className="btn" style={{ fontSize: '0.75rem', padding: '0.3rem 0.7rem' }} onClick={() => navigate('/lobby')}>← Lobby</button>
+          </div>
+          <p style={{ fontSize: '0.75rem', color: '#39361a', margin: 0, lineHeight: 1.4 }}>
+            60s live BTC/USD rounds. Lock encrypted UP/DOWN calls + $CBLUFF wagers, bluff opponents, and survive the revolver.
           </p>
 
           {!isContractDeployed && (
-            <div style={{ padding: '0.6rem', borderRadius: '0.35rem', background: 'rgba(201,168,76,0.12)', border: '1px solid #c9a84c40', fontSize: '0.7rem', color: '#dfd5b4' }}>
+            <div style={{ padding: '0.6rem', borderRadius: '0.35rem', background: '#2a1a0a', border: '1px solid #5a4a3a', fontSize: '0.7rem', color: '#fff7db' }}>
               Set <code>VITE_MARKET_BARREL_ADDRESS</code> and <code>VITE_CBLUFF_ADDRESS</code> in <code>frontend/.env</code> after deploying to Sepolia.
             </div>
           )}
 
           {isConnected && chipsDeployed && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.7rem', background: 'rgba(201,168,76,0.08)', border: '1px solid rgba(201,168,76,0.25)', borderRadius: '0.35rem', fontSize: '0.75rem' }}>
-              <span style={{ color: '#c9a84c' }}>
-                $CBLUFF: <strong>{chipsBalance ?? '🔒 Encrypted'}</strong>{' '}
-                {chipsBalance === null && <button onClick={decryptBalance} style={{ fontSize: '0.65rem', color: '#dfd5b4', textDecoration: 'underline', background: 'none', cursor: 'pointer' }}>Reveal</button>}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.45rem 0.7rem', background: '#2a1a0a', border: '1px solid #5a4a3a', borderRadius: '0.4rem', fontSize: '0.75rem' }}>
+              <span style={{ color: '#fff7db' }}>
+                <span style={{ color: '#c9a84c' }}>$CBLUFF:</span> <strong>{chipsBalance ?? 'Encrypted'}</strong>{' '}
+                {chipsBalance === null && <button onClick={decryptBalance} style={{ fontSize: '0.65rem', color: '#c9a84c', textDecoration: 'underline', background: 'none', cursor: 'pointer' }}>Reveal</button>}
               </span>
               {chipsCanClaim && (
-                <button onClick={() => claimChips().catch((e: any) => setError(e.shortMessage || e.message))} disabled={!!chipsBusy} style={{ fontSize: '0.65rem', padding: '0.25rem 0.5rem', borderRadius: '0.25rem', background: '#c9a84c', color: '#1a1008', fontWeight: 600, cursor: 'pointer' }}>
+                <button onClick={() => claimChips().catch((e: any) => setError(e.shortMessage || e.message))} disabled={!!chipsBusy} className="btn green" style={{ fontSize: '0.65rem', padding: '0.2rem 0.55rem' }}>
                   +1,000 Faucet
                 </button>
               )}
@@ -210,18 +230,19 @@ export default function MarketGameRoom() {
           )}
 
           {isContractDeployed && !isOperator && isConnected && (
-            <button className="btn" style={{ borderColor: '#c9a84c', color: '#c9a84c' }} disabled={!!chipsBusy}
+            <button className="btn" style={{ width: '100%', fontSize: '0.85rem', padding: '0.5rem' }} disabled={!!chipsBusy}
               onClick={() => authorizeOperator(MARKET_BARREL_ADDRESS).catch((e: any) => setError(e.shortMessage || e.message))}>
-              {chipsBusy === 'Authorizing...' ? 'Authorizing...' : 'Authorize $CBLUFF (7 Days)'}
+              {chipsBusy === 'Authorizing...' ? 'Authorizing...' : 'Authorize $CBLUFF Table (7 Days)'}
             </button>
           )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <span style={{ fontSize: '0.75rem', color: '#8b7b5a' }}>Entry ($CBLUFF)</span>
-            <input value={entryStakeInput} onChange={(e) => setEntryStakeInput(e.target.value)} style={{ flex: 1, padding: '0.45rem 0.7rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff' }} />
+            <span style={{ fontSize: '0.75rem', color: '#39361a', whiteSpace: 'nowrap' }}>Entry ($CBLUFF)</span>
+            <input value={entryStakeInput} onChange={(e) => setEntryStakeInput(e.target.value)}
+              style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff', fontSize: '0.9rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset' }} />
           </div>
 
-          <button className="btn green" disabled={!isContractDeployed || !!loading} onClick={() => runTx('Creating...', async () => {
+          <button className="btn green" style={{ fontSize: '1.1rem', padding: '0.65rem' }} disabled={!isContractDeployed || !!loading} onClick={() => runTx('Creating...', async () => {
             const stake = BigInt(Math.floor((parseFloat(entryStakeInput) || 0) * 1e6));
             const hash = await writeContractAsync({
               address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
@@ -237,8 +258,9 @@ export default function MarketGameRoom() {
           </button>
 
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <input placeholder="Table #" value={joinInput} onChange={(e) => setJoinInput(e.target.value)} style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff' }} />
-            <button className="btn" disabled={!isContractDeployed || !joinInput || !!loading} onClick={() => runTx('Joining...', async () => {
+            <input placeholder="Table #" value={joinInput} onChange={(e) => setJoinInput(e.target.value)}
+              style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.4rem', background: '#3b260031', color: '#fff', fontSize: '0.95rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset, 0 0 6px #b9974d inset' }} />
+            <button className="btn" style={{ padding: '0.5rem 1.1rem' }} disabled={!isContractDeployed || !joinInput || !!loading} onClick={() => runTx('Joining...', async () => {
               const hash = await writeContractAsync({
                 address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
                 functionName: 'joinGame', args: [BigInt(joinInput), myCharacter],
@@ -246,9 +268,13 @@ export default function MarketGameRoom() {
               await publicClient!.waitForTransactionReceipt({ hash });
               navigate(`/market/${joinInput}`);
               return hash;
-            })}>Join</button>
+            })}>Sit Down</button>
           </div>
-          {error && <p style={{ fontSize: '0.7rem', color: '#ffb4ab', margin: 0 }}>{error}</p>}
+          {error && (
+            <div style={{ padding: '0.5rem', background: 'rgba(139,26,26,0.2)', border: '1px solid #8b1a1a', borderRadius: '0.3rem', fontSize: '0.65rem', color: '#ffb4ab', wordBreak: 'break-all' }}>
+              {error}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -263,9 +289,9 @@ export default function MarketGameRoom() {
   const wagerDisplay = Math.max(10, Math.round((maxRoundBet * wagerPct) / 100));
 
   return (
-    <div style={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#0f0a06' }}>
+    <div style={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       {/* Top Bar */}
-      <nav style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 1.2rem', borderBottom: '1px solid #3a2a1a', background: 'rgba(0,0,0,0.4)' }}>
+      <nav style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 1rem', borderBottom: '1px solid #3a2a1a', background: 'rgba(0,0,0,0.3)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
           <button className="btn" style={{ fontSize: '0.7rem', padding: '0.25rem 0.6rem' }} onClick={() => navigate('/market')}>← Exit</button>
           <span style={{ fontSize: '0.8rem', color: '#c9a84c' }}>MARKET #{id} · Round {round}</span>
@@ -291,25 +317,27 @@ export default function MarketGameRoom() {
       )}
 
       {/* Opponents */}
-      <div style={{ display: 'flex', justifyContent: 'center', gap: '1.5rem', padding: '0.9rem', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: '2rem', padding: '1rem 1.5rem', flexWrap: 'wrap' }}>
         {players.filter((p) => p.addr.toLowerCase() !== address?.toLowerCase()).map((p, i) => {
           const char = CHARACTERS[p.characterId % CHARACTERS.length];
           const canChallenge = stateName === 'Bluffing' && p.alive && p.hasClaimed && challenger === ZERO_ADDR && secsLeft > 0;
           return (
-            <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem', opacity: p.alive ? 1 : 0.4, padding: '0.5rem 0.8rem', borderRadius: '0.5rem', border: '1px solid #3a2a1a', background: 'rgba(255,255,255,0.02)' }}>
-              <img src={p.alive ? char.img : char.dead} alt={char.name} style={{ width: 64, height: 64, borderRadius: '0.4rem' }} />
-              <span style={{ fontSize: '0.75rem', color: '#dfd5b4' }}>{char.name} ({shortenAddress(p.addr)})</span>
-              <div style={{ display: 'flex', gap: '0.35rem', fontSize: '0.65rem' }}>
-                <span>{p.locked ? '🔒 Locked' : '⏳'}</span>
-                {p.hasShield && <span>🛡️</span>}
+            <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.4rem', opacity: p.alive ? 1 : 0.4 }}>
+              <div className={`player-card ${!p.alive ? 'dead' : ''}`} style={{ backgroundImage: `url(${p.alive ? char.img : char.dead})`, width: 100, height: 100 }}>
+                <span className="player-name" style={{ fontSize: '0.7rem' }}>{char.name}</span>
+              </div>
+              <span style={{ fontSize: '0.65rem', color: '#8b7b5a', fontFamily: 'monospace' }}>{shortenAddress(p.addr)}</span>
+              <div style={{ display: 'flex', gap: '0.35rem', fontSize: '0.7rem', color: '#dfd5b4' }}>
+                <span>{p.locked ? 'Locked' : 'Waiting'}</span>
+                {p.hasShield && <span style={{ color: '#c9a84c' }}>[Shield]</span>}
                 {p.hasClaimed && (
-                  <span style={{ color: p.publicClaim === 1 ? '#22c55e' : '#e94560', fontWeight: 700 }}>
+                  <span style={{ color: p.publicClaim === 1 ? '#5fcc5f' : '#e94560', fontWeight: 700 }}>
                     {p.publicClaim === 1 ? '▲ BULL' : '▼ BEAR'}
                   </span>
                 )}
               </div>
               {canChallenge && (
-                <button className="btn red" style={{ fontSize: '0.65rem', padding: '0.2rem 0.6rem' }} disabled={!!loading}
+                <button className="btn red" style={{ fontSize: '0.7rem', padding: '0.25rem 0.7rem' }} disabled={!!loading}
                   onClick={() => runTx('Calling LIAR...', () => writeContractAsync({
                     address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
                     functionName: 'callLiar', args: [BigInt(id), p.addr as `0x${string}`],
@@ -432,7 +460,7 @@ export default function MarketGameRoom() {
                 <button className={`btn ${selectedDir === 1 ? 'green' : ''}`} style={{ opacity: selectedDir === 1 ? 1 : 0.5 }} onClick={() => setSelectedDir(1)}>▲ BULL</button>
                 <button className={`btn ${selectedDir === 0 ? 'red' : ''}`} style={{ opacity: selectedDir === 0 ? 1 : 0.5 }} onClick={() => setSelectedDir(0)}>▼ BEAR</button>
                 {[10, 25, 50, 100].map((pct) => (
-                  <button key={pct} className="btn" style={{ fontSize: '0.7rem', padding: '0.35rem 0.6rem', borderColor: wagerPct === pct ? '#c9a84c' : undefined, opacity: wagerPct === pct ? 1 : 0.5 }} onClick={() => setWagerPct(pct)}>
+                  <button key={pct} className={`btn ${wagerPct === pct ? 'green' : ''}`} style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem', opacity: wagerPct === pct ? 1 : 0.65 }} onClick={() => setWagerPct(pct)}>
                     {pct === 100 ? 'MAX' : `${pct}%`}
                   </button>
                 ))}
@@ -468,10 +496,10 @@ export default function MarketGameRoom() {
                   address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 0],
                 }))}>Claim ▼ BEAR</button>
               {!myPlayer.hasShield && (
-                <button className="btn" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem', borderColor: '#c9a84c', color: '#c9a84c' }} disabled={!!loading}
+                <button className="btn" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
                   onClick={() => runTx('Buying Shield...', () => writeContractAsync({
                     address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'buyShield', args: [BigInt(id)],
-                  }))}>🛡️ Buy Shield (300)</button>
+                  }))}>Buy Shield (300)</button>
               )}
             </div>
           )}

@@ -582,8 +582,8 @@ export default function GameRoom() {
                 Copy Invite Link
               </button>
               {isHost && playerCount < 4 && (
-                <button onClick={addBot} disabled={addingBot} className="btn" style={{ fontSize: '0.8rem', padding: '0.4rem 1.2rem', borderColor: '#c9a84c', color: '#c9a84c' }}>
-                  {addingBot ? 'Adding Bot...' : '🤖 Add Bot Opponent'}
+                <button onClick={addBot} disabled={addingBot} className="btn" style={{ fontSize: '0.8rem', padding: '0.4rem 1.2rem' }}>
+                  {addingBot ? 'Adding Bot...' : 'Add Bot Opponent'}
                 </button>
               )}
             </div>
