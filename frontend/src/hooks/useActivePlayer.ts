@@ -9,20 +9,27 @@ import { getOrCreateGuestAccount, signAndRelayTx } from '../lib/guestWallet';
  * - Otherwise, if Guest Mode is active, uses the local ephemeral keypair + gasless ERC-2771 relayer.
  */
 export function useActivePlayer() {
-  const { address: walletAddress, isConnected } = useAccount();
+  const { address: walletAddress, isConnected, connector, status } = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
   const isGuestMode = useGameStore((s) => s.isGuestMode);
   const setGuestMode = useGameStore((s) => s.setGuestMode);
 
-  const isGuest = !isConnected && isGuestMode;
-  const address = isConnected
+  const isWalletReady = Boolean(
+    isConnected &&
+    status === 'connected' &&
+    walletAddress &&
+    connector &&
+    typeof connector.getChainId === 'function'
+  );
+  const isGuest = !isWalletReady && isGuestMode;
+  const address = isWalletReady
     ? walletAddress
     : isGuest
       ? getOrCreateGuestAccount().address
       : undefined;
 
-  const isReady = Boolean(address && (isConnected || isGuest));
+  const isReady = Boolean(address && (isWalletReady || isGuest));
 
   const sendTx = useCallback(async (params: {
     address: `0x${string}`;
@@ -34,8 +41,9 @@ export function useActivePlayer() {
   }): Promise<`0x${string}`> => {
     if (!publicClient) throw new Error('RPC client not ready');
 
-    if (isConnected) {
+    if (isWalletReady && connector) {
       const hash = await writeContractAsync({
+        connector,
         address: params.address,
         abi: params.abi,
         functionName: params.functionName,
@@ -58,12 +66,12 @@ export function useActivePlayer() {
       });
     }
 
-    throw new Error('Connect a wallet or enter Guest Mode');
-  }, [publicClient, isConnected, isGuest, writeContractAsync]);
+    throw new Error('Wallet connector is not ready — please reconnect your wallet or switch to Guest Mode.');
+  }, [publicClient, isWalletReady, connector, isGuest, writeContractAsync]);
 
   return {
     address,
-    isConnected,
+    isConnected: isWalletReady,
     isGuest,
     isReady,
     setGuestMode,

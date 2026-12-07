@@ -230,7 +230,7 @@ export default function Lobby() {
 
           {!isReady ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', width: '100%' }}>
-              <button className="btn green" style={{ width: '100%', padding: '0.75rem', fontSize: '1.05rem' }} onClick={() => setGuestMode(true)}>
+              <button className="btn green" style={{ width: '100%', padding: '0.75rem', fontSize: '1.05rem' }} onClick={() => { disconnect(); setGuestMode(true); }}>
                 Play as Guest (No Wallet · 0 ETH)
               </button>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%' }}>
@@ -366,13 +366,6 @@ export default function Lobby() {
           )}
 
           <p style={{ color: '#39361a', fontSize: '0.7rem', marginTop: '0.3rem' }}>4 Players • FHE Encrypted • Ethereum Sepolia</p>
-          <button
-            onClick={() => navigate('/market')}
-            className="btn"
-            style={{ fontSize: '0.75rem', padding: '0.35rem 0.9rem' }}
-          >
-            Market &amp; Barrel (1-Min Mode) →
-          </button>
         </div>
       </div>
 

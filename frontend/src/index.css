@@ -7,16 +7,18 @@
   font-style: normal;
   font-weight: 400;
   src: url(/ChauPhilomeneOne-Regular.ttf);
+  unicode-range: U+0000-0025, U+0027-FFFF;
 }
 @font-face {
   font-family: 'Chau Philomene One';
   font-style: italic;
   font-weight: 400;
   src: url(/ChauPhilomeneOne-Italic.ttf);
+  unicode-range: U+0000-0025, U+0027-FFFF;
 }
 
 :root {
-  font-family: 'Chau Philomene One';
+  font-family: 'Chau Philomene One', system-ui, sans-serif;
   color-scheme: dark;
   color: #fff;
   background-color: #151008;
