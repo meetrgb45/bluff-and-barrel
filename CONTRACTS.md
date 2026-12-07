@@ -24,12 +24,21 @@ MarketBarrelGame:      0x0cC95ba3295e90A53686fcE806248ab1c3338D86
 
 | Operation | Hook | SDK Call |
 |-----------|------|----------|
-| Decrypt own hand | `useMyHand` | `sdk.decryption.decryptValues([{encryptedValue, contractAddress}])` |
+| Decrypt own hand (Wallet) | `useMyHand` | `sdk.decryption.decryptValues([{encryptedValue, contractAddress}])` |
+| Decrypt own hand (Guest) | `useMyHand` | `getGuestZamaSDK(publicClient)` (`@zama-fhe/sdk/viem`) |
 | Resolve challenge | `useChallenge` | `useDecryptPublicValues().mutateAsync([handle])` |
 | Resolve spin | `useSpin` | `useDecryptPublicValues().mutateAsync([handle])` |
-| Encrypt bet direction | `BtcMarket.tsx` | `sdk.encrypt({ values: [{type:'euint8', value}], contractAddress, userAddress })` |
+| Encrypt bet / wager | `MarketGameRoom` / `GameRoom` | `activeSdk.encrypt({ values, contractAddress, userAddress })` |
 
-All from `@zama-fhe/react-sdk` + `@zama-fhe/sdk`. `ZamaProvider` in `App.tsx` handles init.
+All from `@zama-fhe/react-sdk` + `@zama-fhe/sdk`. `ZamaProvider` in `App.tsx` handles wallet init, while `guestWallet.ts` handles `@zama-fhe/sdk/viem` for Guest Mode.
+
+---
+
+## Gasless Guest Mode (`BluffForwarder` / ERC-2771)
+
+- **`BluffForwarder.sol`**: OpenZeppelin `ERC2771Forwarder("BluffAndBarrel")`. Verifies EIP-712 `ForwardRequest` signatures from 0-ETH guest accounts and forwards calls with the real guest address appended to calldata.
+- **`ERC2771Context` contracts**: `CBluffChips`, `LiarsBarGame`, `LiarsBarDevilGame`, `LiarsBarChaosGame`, and `MarketBarrelGame` all inherit `ERC2771Context(trustedForwarder)` and use `_msgSender()` everywhere instead of `msg.sender`.
+- **Market & Barrel + `$CBLUFF` in Guest Mode**: Guests can claim `+1,000 $CBLUFF` from the faucet, authorize operators (`setOperator`), and play `MarketBarrelGame` (`createGame`, `joinGame`, `startGame`, `lockPrediction`, `settleRound`, `buyShield`, `forceDoubleSpin`, `bribeDealer`) without Sepolia ETH. Note: `USDC` stakes remain Wallet-only since Circle's Sepolia USDC contract is not ERC-2771 aware.
 
 ---
 

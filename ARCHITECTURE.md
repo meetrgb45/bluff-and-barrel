@@ -6,31 +6,37 @@
 ┌─────────────────────────────────────────────────────────────┐
 │                        BROWSER                               │
 │                                                              │
-│  React + wagmi + @zama-fhe/react-sdk                        │
+│  React + wagmi + @zama-fhe/react-sdk + @zama-fhe/sdk/viem    │
 │  ┌──────────┐  ┌──────────┐  ┌──────────────┐  ┌──────────┐│
 │  │  Lobby   │  │GameRoom  │  │MarketGameRoom│  │  Spin    ││
 │  │+$CBLUFF  │  │+BTCWidget│  │(/market)     │  │Animation ││
 │  └────┬─────┘  └────┬─────┘  └──────┬───────┘  └────┬─────┘│
 │       │              │              │              │          │
 │  ┌────▼──────────────▼──────────────▼──────────────▼─────┐  │
-│  │              wagmi / viem (wallet + contract calls)    │  │
-│  └────────────────────────┬───────────────────────────────┘  │
-│                           │                                   │
-│  ┌────────────────────────▼───────────────────────────────┐  │
+│  │         useActivePlayer (Wallet OR Guest Mode)        │  │
+│  │  Wallet: wagmi writeContract  │ Guest: EIP-712 sign   │  │
+│  └────┬──────────────────────────┴──────────┬────────────┘  │
+│       │                                     │               │
+│  ┌────▼─────────────────────────────────────▼────────────┐  │
 │  │          @zama-fhe/react-sdk + @zama-fhe/sdk           │  │
-│  │  useDecryptValues (hand)  │  useDecryptPublicValues     │  │
-│  │                           │  (challenge + spin)         │  │
-│  └────────────────────────┬───────────────────────────────┘  │
-└───────────────────────────┼─────────────────────────────────┘
-                            │
-            ┌───────────────┼────────────────┐
-            │               │                │
-            ▼               ▼                ▼
-   ┌──────────────┐  ┌─────────────┐  ┌──────────────┐  ┌──────────┐
-   │  Eth Sepolia │  │  WebSocket  │  │  Zama KMS    │  │PythHermes│
-   │  (contracts) │  │ + BotRunner │  │ (decrypt +   │  │(BTC/USD  │
-   │              │  │  (Node.js)  │  │  proofs)     │  │  VAA)    │
-   └──────────────┘  └─────────────┘  └──────────────┘  └──────────┘
+│  │  decryptValues (hand)     │  decryptPublicValues       │  │
+│  │  (wagmi OR guest viem)    │  (challenge + spin)        │  │
+│  └────┬──────────────────────┴──────────────┬────────────┘  │
+└───────┼─────────────────────────────────────┼────────────────┘
+        │                                     │
+        ├──────────────────┐                  │ POST /relay/forward
+        ▼                  ▼                  ▼
+┌──────────────┐  ┌──────────────────┐  ┌─────────────────────┐  ┌──────────┐
+│  Eth Sepolia │◄─┤ BluffForwarder   │◄─┤ ws-server (Node.js) │  │PythHermes│
+│  (contracts) │  │ (ERC2771Forward) │  │ WS + Bots + Relayer │  │(BTC/USD  │
+└──────┬───────┘  └──────────────────┘  └─────────────────────┘  │  VAA)    │
+       │                                                         └──────────┘
+       ▼
+┌──────────────┐
+│  Zama KMS    │
+│ (decrypt +   │
+│  proofs)     │
+└──────────────┘
 ```
 
 ---
@@ -39,29 +45,33 @@
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│                        LiarsBarRevolver                            │
-│  - Per-player encrypted bullet position (euint8, multiply-shift)   │
-│  - Chamber pointer (plaintext counter)                             │
-│  - beginSpin() / beginDoubleSpin() / spinForTarget() → ebool       │
-│  - Authorized by Basic, Devil, Chaos, and MarketBarrelGame         │
+│                   BluffForwarder (ERC2771Forwarder)                │
+│  - Verifies EIP-712 ForwardRequests from 0-ETH Guest players       │
+│  - Appends real guest address for ERC2771Context._msgSender()      │
 └───┬──────────────────┬──────────────────┬──────────────────┬───────┘
     │                  │                  │                  │
     ▼                  ▼                  ▼                  ▼
 ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
 │LiarsBarGame  │ │LiarsBarDevil │ │LiarsBarChaos │ │MarketBarrelGame  │
 │  (Basic)     │ │Game          │ │Game          │ │ (1-Min Market)   │
-│              │ │              │ │              │ │                  │
 │ + $CBLUFF    │ │ + MultiSpin  │ │ + Targeting  │ │ + euint8/euint64 │
-│   (ERC-7984) │ │              │ │ + Shooting   │ │ + PythPriceOracle│
+│ + ERC2771    │ │ + ERC2771    │ │ + ERC2771    │ │ + ERC2771 + Pyth │
 └──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
        │                │                │                  │
        ▼                ▼                ▼                  ▼
 ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
 │LiarsBarDeck  │ │LiarsBarDevil │ │LiarsBarChaos │ │CBluffChips       │
-│              │ │Deck          │ │Deck          │ │(ERC-7984) +      │
-│ 20 cards:    │ │ 20 cards:    │ │ 12 cards:    │ │PythPriceOracle   │
-│ 6A+6K+6Q+2J  │ │ 5T+1D+6+6+2J │ │ 5K+5Q+1M+1C  │ │(Sepolia BTC/USD) │
-└──────────────┘ └──────────────┘ └──────────────┘ └──────────────────┘
+│ 20 cards:    │ │Deck          │ │Deck          │ │(ERC-7984+ERC2771)│
+│ 6A+6K+6Q+2J  │ │ 5T+1D+6+6+2J │ │ 5K+5Q+1M+1C  │ │+ PythPriceOracle │
+└──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
+       └────────────────┴────────────────┴──────────────────┘
+                                   │
+                                   ▼
+                     ┌──────────────────────────┐
+                     │     LiarsBarRevolver     │
+                     │ Per-player euint8 bullet │
+                     │ Shared by all 4 modes    │
+                     └──────────────────────────┘
 ```
 
 ---
@@ -169,6 +179,29 @@ useDecryptPublicValues().mutateAsync([spinHandle])
                            │  auto-payout   │
                            └────────────────┘
 ```
+
+---
+
+## Guest / No-Wallet Mode Flow (ERC-2771 + FHE)
+
+Players without MetaMask or Sepolia ETH use an ephemeral browser keypair (`localStorage`) + ERC-2771 meta-transactions:
+
+```
+Browser (0 ETH Guest Key)          ws-server Relayer              BluffForwarder (Sepolia)        Game / CBluffChips
+─────────────────────────          ─────────────────              ────────────────────────        ──────────────────
+1. Sign EIP-712 ForwardRequest
+   (to, data, nonce, deadline) ──► 2. POST /relay/forward
+                                      verify() + pay gas ───────► 3. execute(request) ──────────► 4. _msgSender() = guestAddr
+                                                                                                     FHE.allow(card, guestAddr)
+5. getGuestZamaSDK(publicClient)
+   - @zama-fhe/sdk/viem
+   - signs KMS re-encrypt EIP-712
+     with local guest keypair  ──► Zama Relayer / KMS returns plaintext hand & encrypted inputs
+```
+
+- **Zero popups**: All EIP-712 signatures (both `ForwardRequest` and Zama KMS decryption) are signed silently by the local `viem` account.
+- **Same security**: Contracts verify the guest's signature on-chain via `ERC2771Forwarder` and never trust `ws-server` for card values, stakes, or turns.
+- **Dealing gas split**: `startGame()` only initializes the round pool (`~250k gas`), and `dealNextPlayer()` deals each alive player 1-by-1 so neither Wallet nor Guest/Relayer transactions hit gas spikes.
 
 ---
 

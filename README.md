@@ -12,8 +12,17 @@ No trusted server. No oracle. Pure cryptographic deception.
 Be the last player standing. Lose a challenge and you face the revolver. Get shot and you're out.
 
 ### Setup
-- Play in **Guest Mode (0 ETH, no wallet required)** via EIP-712 + `BluffForwarder` (`ERC2771Forwarder`) gasless relaying, or connect a wallet for USDC & persistent `$CBLUFF` stakes.
-- 2–4 players join a table. Host starts the game.
+- **Guest Mode (No Wallet · 0 ETH)**: Click **Play as Guest** to play any mode (`Basic`, `Devil`, `Chaos`, `Market & Barrel`, and `$CBLUFF` faucet) with zero ETH and zero MetaMask popups.
+- **Wallet Mode (MetaMask / WalletConnect)**: Connect a wallet for **USDC** or persistent **`$CBLUFF`** stakes.
+- 2–4 players join a table (or click **Add Bot Opponent** for solo play). Host starts the game.
+
+### How No-Wallet (Guest) Mode Works
+Guest Mode is still **100% on-chain and FHE-encrypted** — no centralized game state:
+1. **Ephemeral Browser Keypair**: On first click of **Play as Guest**, [`guestWallet.ts`](frontend/src/lib/guestWallet.ts) generates a local `viem` private key in `localStorage` (`0 ETH` required).
+2. **EIP-712 Gasless Transactions**: Every action (`createGame`, `joinGame`, `startGame`, `dealNextPlayer`, `playCards`, `callLiar`, `publishSpinResult`, `lockPrediction`, etc.) is signed off-chain as an EIP-712 `ForwardRequest` in the browser with **zero popups**.
+3. **ERC-2771 Relaying**: The browser `POST`s the signed request to `ws-server` (`/relay/forward`), which sponsors Sepolia gas and calls `BluffForwarder.execute()`.
+4. **Verified `_msgSender()`**: All game contracts and `CBluffChips` inherit OpenZeppelin `ERC2771Context`, so on-chain `FHE.allow(card, _msgSender())` grants decryption permission to your guest address.
+5. **Client-Side FHE**: [`getGuestZamaSDK()`](frontend/src/lib/guestWallet.ts) initializes `@zama-fhe/sdk/viem` with your local keypair so you can encrypt bets and decrypt your own hand privately without a browser wallet.
 - Each player is dealt a hand of encrypted cards — only you can see your own cards.
 - A **target card** is announced face-up each round (e.g. "this round is Kings").
 
@@ -185,13 +194,15 @@ npx hardhat run scripts/deploy-all.ts --network eth-sepolia
 
 Set `ETH_SEPOLIA_RPC_URL` and `PRIVATE_KEY` in `contracts/.env`.
 
-### Solo Play / Bot Opponents (`ws-server`)
-To enable **🤖 Add Bot Opponent** for 1-wallet solo testing, run `ws-server` with 1–3 funded Sepolia bot keys:
+### Solo Play, Bots & Guest Mode Relayer (`ws-server`)
+`ws-server` powers WebSocket table sync, **Add Bot Opponent** solo play, and the **ERC-2771 Guest Mode gas relayer** (`/relay/forward`):
 ```bash
 cd ws-server
 npm install
-BOT_PRIVATE_KEYS=0xbotKey1,0xbotKey2 npm start
+cp .env.example .env   # set ETH_SEPOLIA_RPC_URL and BOT_PRIVATE_KEYS / RELAYER_PRIVATE_KEY
+npm start
 ```
+If `RELAYER_PRIVATE_KEY` is omitted, [`relayer.js`](ws-server/relayer.js) automatically uses the first funded key from `BOT_PRIVATE_KEYS`. Verify at `GET /relay/status`.
 
 ---
 
@@ -201,15 +212,16 @@ BOT_PRIVATE_KEYS=0xbotKey1,0xbotKey2 npm start
 liarsbar2/
 ├── contracts/
 │   ├── contracts/
-│   │   ├── LiarsBarGame.sol         # Basic mode
+│   │   ├── BluffForwarder.sol       # ERC2771Forwarder for Guest Mode
+│   │   ├── LiarsBarGame.sol         # Basic mode (ERC2771Context)
 │   │   ├── LiarsBarDeck.sol
-│   │   ├── LiarsBarDevilGame.sol    # Devil mode
+│   │   ├── LiarsBarDevilGame.sol    # Devil mode (ERC2771Context)
 │   │   ├── LiarsBarDevilDeck.sol
-│   │   ├── LiarsBarChaosGame.sol    # Chaos mode
+│   │   ├── LiarsBarChaosGame.sol    # Chaos mode (ERC2771Context)
 │   │   ├── LiarsBarChaosDeck.sol
 │   │   ├── LiarsBarRevolver.sol     # Shared revolver
-│   │   ├── CBluffChips.sol          # ERC-7984 confidential chips
-│   │   ├── MarketBarrelGame.sol     # 1-Min Market & Barrel mode
+│   │   ├── CBluffChips.sol          # ERC-7984 confidential chips (ERC2771Context)
+│   │   ├── MarketBarrelGame.sol     # 1-Min Market & Barrel mode (ERC2771Context)
 │   │   ├── PythPriceOracle.sol      # Pyth Pull Oracle adapter
 │   │   └── BtcMiniMarket.sol        # BTC 1 Min Market (beta)
 │   └── scripts/
@@ -227,17 +239,20 @@ liarsbar2/
 │   │   │   ├── MarketGameRoom.tsx   # /market (1-Min Market & Barrel)
 │   │   │   ├── Roadmap.tsx
 │   │   │   └── BtcMarket.tsx        # /btc-market standalone page
-│   │   ├── hooks/         # useMyHand, useChallenge, useSpin, useGameState, useCBluffChips
+│   │   ├── hooks/         # useActivePlayer, useMyHand, useChallenge, useSpin, useGameState, useCBluffChips
 │   │   ├── lib/
 │   │   │   ├── contracts.ts
+│   │   │   ├── guestWallet.ts       # Ephemeral guest key, EIP-712 relay, @zama-fhe/sdk/viem
 │   │   │   ├── pyth.ts              # Hermes VAA fetch + update fee
 │   │   │   ├── btcMarket.ts         # BtcMiniMarket ABI + helpers
 │   │   │   ├── wagmi.ts
 │   │   │   └── gas.ts
 │   │   └── stores/        # gameStore.ts
 └── ws-server/
-    ├── server.js          # WebSocket relay + /bots endpoints
-    └── bots.js            # Sepolia bot opponent runner
+    ├── server.js          # WebSocket relay + /bots + /relay endpoints
+    ├── relayer.js         # ERC-2771 ForwardRequest verifier & gas sponsor
+    ├── bots.js            # Sepolia bot opponent runner
+    └── .env.example
 ```
 
 ---
