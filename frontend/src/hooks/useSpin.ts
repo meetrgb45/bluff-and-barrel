@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
-import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
+import { usePublicClient } from 'wagmi';
 import { useDecryptPublicValues } from '@zama-fhe/react-sdk';
 import { GAME_ADDRESS, GAME_ABI, DEVIL_GAME_ADDRESS, DEVIL_GAME_ABI, CHAOS_GAME_ADDRESS, CHAOS_GAME_ABI } from '../lib/contracts';
 import { useGameStore } from '../stores/gameStore';
-import { gasFor } from '../lib/gas';
 import { wsNotify } from './useWebSocket';
+import { useActivePlayer } from './useActivePlayer';
 
 export type SpinOutcome = 'click' | 'bang' | null;
 
@@ -15,9 +15,8 @@ function getContracts(mode: string) {
 }
 
 export function useSpin() {
-  const { address, isConnected } = useAccount();
+  const { address, isReady, sendTx } = useActivePlayer();
   const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
   const gameId = useGameStore((s) => s.gameId);
   const gameMode = useGameStore((s) => s.gameMode);
   const state = useGameStore((s) => s.state);
@@ -32,7 +31,7 @@ export function useSpin() {
     pendingSpinner.toLowerCase() === address.toLowerCase());
 
   const resolveSpin = useCallback(async () => {
-    if (!publicClient || gameId === null || !isConnected || spinning) return;
+    if (!publicClient || gameId === null || !isReady || spinning) return;
 
     setSpinning(true);
     setOutcome(null);
@@ -59,15 +58,12 @@ export function useSpin() {
         const fired = Boolean(results.clearValues[spinHandle]);
 
         // Step 3: Submit proof on-chain and wait for CONFIRMATION before revealing outcome
-        const hash = await writeContractAsync({
+        await sendTx({
           address: gameAddr, abi,
           functionName: 'publishSpinResult',
           args: [BigInt(gameId), fired, results.abiEncodedClearValues, results.decryptionProof],
-          ...(await gasFor('publishSpinResult', publicClient)),
+          gameId,
         });
-
-        // Wait for the tx to be mined — outcome only shown after on-chain confirm
-        await publicClient.waitForTransactionReceipt({ hash });
         wsNotify();
         // Set outcome BEFORE clearing spinning so animation state is never (false, null)
         setOutcome(fired ? 'bang' : 'click');
@@ -79,7 +75,7 @@ export function useSpin() {
       }
     }
     setSpinning(false);
-  }, [publicClient, gameId, gameMode, state, address, isConnected, spinning, decryptPublicValues, writeContractAsync]);
+  }, [publicClient, gameId, gameMode, state, address, isReady, spinning, decryptPublicValues, sendTx]);
 
   const clearOutcome = useCallback(() => setOutcome(null), []);
   return { resolveSpin, spinning, outcome, clearOutcome, isMySpinTurn };

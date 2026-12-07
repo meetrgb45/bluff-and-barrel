@@ -15,7 +15,7 @@ describe("MarketBarrelGame (1-Min Market & Barrel)", function () {
     const [owner, p1, p2, treasury] = await ethers.getSigners();
 
     const Chips = await ethers.getContractFactory("CBluffChips");
-    const chips = await Chips.deploy();
+    const chips = await Chips.deploy(ethers.ZeroAddress);
     await chips.waitForDeployment();
     const chipsAddr = await chips.getAddress();
 
@@ -33,6 +33,7 @@ describe("MarketBarrelGame (1-Min Market & Barrel)", function () {
       await revolver.getAddress(),
       await oracle.getAddress(),
       treasury.address,
+      ethers.ZeroAddress,
     );
     await market.waitForDeployment();
     const marketAddr = await market.getAddress();

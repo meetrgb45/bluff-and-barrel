@@ -5,14 +5,15 @@ import {FHE, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {ERC7984} from "@openzeppelin/confidential-contracts/token/ERC7984/ERC7984.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {ERC2771Context} from "@openzeppelin/contracts/metatx/ERC2771Context.sol";
 
 /**
  * @title CBluffChips ($CBLUFF)
  * @notice ERC-7984 confidential chip token for Bluff & Barrel and Market & Barrel.
- *         Balances and transfers are FHE-encrypted (euint64) so opponents cannot
- *         inspect your chip stack or bet sizes on-chain.
+ *         Supports ERC-2771 meta-transactions for gasless Guest Mode.
  */
-contract CBluffChips is ERC7984, ZamaEthereumConfig, Ownable {
+contract CBluffChips is ERC7984, ZamaEthereumConfig, Ownable, ERC2771Context {
     uint64 public constant CLAIM_AMOUNT = 1_000_000_000; // 1,000 CBLUFF (6 decimals)
     uint256 public constant CLAIM_COOLDOWN = 1 hours;
 
@@ -20,19 +21,33 @@ contract CBluffChips is ERC7984, ZamaEthereumConfig, Ownable {
 
     event ChipsClaimed(address indexed user, uint256 timestamp);
 
-    constructor()
+    constructor(address trustedForwarder)
         ERC7984("Bluff & Barrel Chips", "CBLUFF", "")
         Ownable(msg.sender)
+        ERC2771Context(trustedForwarder)
     {}
+
+    function _msgSender() internal view override(Context, ERC2771Context) returns (address) {
+        return ERC2771Context._msgSender();
+    }
+
+    function _msgData() internal view override(Context, ERC2771Context) returns (bytes calldata) {
+        return ERC2771Context._msgData();
+    }
+
+    function _contextSuffixLength() internal view override(Context, ERC2771Context) returns (uint256) {
+        return ERC2771Context._contextSuffixLength();
+    }
 
     /**
      * @notice Free faucet: mints 1,000 confidential $CBLUFF to caller once per hour.
      */
     function claim() external {
-        require(block.timestamp >= lastClaim[msg.sender] + CLAIM_COOLDOWN, "Claim cooldown active");
-        lastClaim[msg.sender] = block.timestamp;
-        _mint(msg.sender, FHE.asEuint64(CLAIM_AMOUNT));
-        emit ChipsClaimed(msg.sender, block.timestamp);
+        address sender = _msgSender();
+        require(block.timestamp >= lastClaim[sender] + CLAIM_COOLDOWN, "Claim cooldown active");
+        lastClaim[sender] = block.timestamp;
+        _mint(sender, FHE.asEuint64(CLAIM_AMOUNT));
+        emit ChipsClaimed(sender, block.timestamp);
     }
 
     /**

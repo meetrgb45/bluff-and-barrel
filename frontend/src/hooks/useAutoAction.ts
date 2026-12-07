@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
+import { usePublicClient } from 'wagmi';
 import { useGameStore } from '../stores/gameStore';
 import { wsNotify } from './useWebSocket';
+import { useActivePlayer } from './useActivePlayer';
 import {
   GAME_ADDRESS, GAME_ABI,
   DEVIL_GAME_ADDRESS, DEVIL_GAME_ABI,
@@ -24,9 +25,8 @@ function getDeckContracts(mode: string) {
 }
 
 export function useAutoAction() {
-  const { address } = useAccount();
+  const { address, sendTx } = useActivePlayer();
   const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
   const gameId = useGameStore((s) => s.gameId);
   const gameMode = useGameStore((s) => s.gameMode);
   const state = useGameStore((s) => s.state);
@@ -77,7 +77,7 @@ export function useAutoAction() {
       const { address: deckAddr, abi: deckAbi } = getDeckContracts(gameMode);
       const rid = BigInt(gameId) * 100n + BigInt(round);
 
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         if (ctrl.signal.aborted) return;
         if (useGameStore.getState().state !== 'Dealing') return;
 
@@ -93,16 +93,14 @@ export function useAutoAction() {
 
           if (ctrl.signal.aborted) return;
 
-          const hash = await writeContractAsync({
+          await sendTx({
             address: gameAddr, abi,
             functionName: 'dealNextPlayer',
             args: [BigInt(gameId)],
+            gameId,
           });
 
           wsNotify();
-
-          // Wait for confirmation before dealing the next player
-          await publicClient.waitForTransactionReceipt({ hash });
 
           if (ctrl.signal.aborted) return;
 
@@ -116,13 +114,13 @@ export function useAutoAction() {
           // Retry once
           try {
             if (useGameStore.getState().state !== 'Dealing') return;
-            const hash = await writeContractAsync({
+            await sendTx({
               address: gameAddr, abi,
               functionName: 'dealNextPlayer',
               args: [BigInt(gameId)],
+              gameId,
             });
             wsNotify();
-            await publicClient.waitForTransactionReceipt({ hash });
           } catch { return; }
         }
       }
@@ -130,7 +128,7 @@ export function useAutoAction() {
 
     driveDealing();
     return () => ctrl.abort();
-  }, [state, gameId, gameMode, round, address, isDealer, publicClient, writeContractAsync]);
+  }, [state, gameId, gameMode, round, address, isDealer, publicClient, sendTx]);
 
   // ─── PlayerTurn timeout: auto-play after 55s ─────────────────────────────
   useEffect(() => {
@@ -158,14 +156,14 @@ export function useAutoAction() {
 
         if (unplayedIndex !== undefined) {
           if (gameMode === 'chaos') {
-            await writeContractAsync({ address: gameAddr, abi, functionName: 'playCard', args: [BigInt(gameId), unplayedIndex] });
+            await sendTx({ address: gameAddr, abi, functionName: 'playCard', args: [BigInt(gameId), unplayedIndex], gameId });
           } else {
-            await writeContractAsync({ address: gameAddr, abi, functionName: 'playCards', args: [BigInt(gameId), [unplayedIndex]] });
+            await sendTx({ address: gameAddr, abi, functionName: 'playCards', args: [BigInt(gameId), [unplayedIndex]], gameId });
           }
           wsNotify();
           markCardsPlayed([unplayedIndex]);
         } else if (hasClaimToChallenge) {
-          await writeContractAsync({ address: gameAddr, abi, functionName: 'callLiar', args: [BigInt(gameId)] });
+          await sendTx({ address: gameAddr, abi, functionName: 'callLiar', args: [BigInt(gameId)], gameId });
           wsNotify();
         }
       } catch (e) {
@@ -175,5 +173,5 @@ export function useAutoAction() {
 
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
     // playedCards and lastClaimant intentionally NOT in deps — read fresh from store inside callback
-  }, [state, isMyTurn, gameId, address, publicClient, writeContractAsync, markCardsPlayed, gameMode]);
+  }, [state, isMyTurn, gameId, address, publicClient, sendTx, markCardsPlayed, gameMode]);
 }

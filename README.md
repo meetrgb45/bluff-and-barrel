@@ -12,6 +12,7 @@ No trusted server. No oracle. Pure cryptographic deception.
 Be the last player standing. Lose a challenge and you face the revolver. Get shot and you're out.
 
 ### Setup
+- Play in **Guest Mode (0 ETH, no wallet required)** via EIP-712 + `BluffForwarder` (`ERC2771Forwarder`) gasless relaying, or connect a wallet for USDC & persistent `$CBLUFF` stakes.
 - 2–4 players join a table. Host starts the game.
 - Each player is dealt a hand of encrypted cards — only you can see your own cards.
 - A **target card** is announced face-up each round (e.g. "this round is Kings").
@@ -91,17 +92,18 @@ The game has two secrecy requirements: your cards must be hidden from other play
 ## Deployed Contracts (Ethereum Sepolia)
 
 ```
-Revolver:          0x6778664E42A95c1E52f25949228B74a195063292
-CBluffChips:       0xa8F9c55d817e6e04E31D80A7D064697d5ADE5A2D
-Basic Game:        0xcd3D4DA84B2fDEBe2a874560AF91244EDfEe1f91
-Basic Deck:        0x58B990338Ee1C70d6D356d7EFe38C1bd6D4452Dd
-Devil Game:        0x2FaB9916571955f61596A2bBe80fe611F2549f4A
-Devil Deck:        0xf55b47B02e1e2152f75360e498aBb83aF88F4E0f
-Chaos Game:        0xF400F557e9AD4d5cb23bd98Af2ADf658fAD0B4fC
-Chaos Deck:        0x6b3C0eB65366Ea65AfCD0F4cB40989b5cbCb9392
-BtcMiniMarket:     0x5E667c4fA5F08938b563518e54EAEc998dd9EB58
+BluffForwarder:    0x8B67356514b9E7BCF5af3EEb67950C37E3DA411a
+Revolver:          0xdd6acC18886D8c68BCdfB79148313A8Ca66C15d3
+CBluffChips:       0xEbeC96883A57e89Fa788d697B4A9dA43041B572C
+Basic Game:        0xBC6a9fF890839424D7e93154d6E7a9340BeB6232
+Basic Deck:        0xa75D02cd8596c82b47Acf573bBA2F271B2735D63
+Devil Game:        0x9b8eC5d4d603fa7AEB1D50B7b074064c2Cd0DE39
+Devil Deck:        0x37D87D357f951d919F12484c897c19dbbB5F826a
+Chaos Game:        0xBdd750d59947819b923163AE43722978A264414d
+Chaos Deck:        0x44be7D331d13FB46129bd263225Dfd9Da31A9410
+BtcMiniMarket:     0xBFf04e54F32A03e7ec1e0778ccEF1E66223c1A18
 PythPriceOracle:   0x521cdc02BFbdA8497f48E03C111A8a314F084319
-MarketBarrelGame:  0x7408758510EF91D5395cBAe08fb4EBE7a50361d6
+MarketBarrelGame:  0x0cC95ba3295e90A53686fcE806248ab1c3338D86
 ```
 
 ---

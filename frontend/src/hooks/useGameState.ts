@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { usePublicClient, useAccount } from 'wagmi';
+import { usePublicClient } from 'wagmi';
+import { useActivePlayer } from './useActivePlayer';
 import {
   GAME_ADDRESS, GAME_ABI,
   DEVIL_GAME_ADDRESS, DEVIL_GAME_ABI,
@@ -38,7 +39,7 @@ function pollInterval(stateName: string): number {
 
 export function useGameState() {
   const publicClient = usePublicClient();
-  const { address: walletAddress } = useAccount();
+  const { address: walletAddress } = useActivePlayer();
   const gameId = useGameStore((s) => s.gameId);
   const gameMode = useGameStore((s) => s.gameMode);
   const updateFromChain = useGameStore((s) => s.updateFromChain);

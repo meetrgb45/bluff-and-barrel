@@ -61,6 +61,8 @@ interface GameStore {
   setRevealedCards: (cards: number[]) => void;
   spinOverlayActive: boolean;
   setSpinOverlayActive: (v: boolean) => void;
+  isGuestMode: boolean;
+  setGuestMode: (v: boolean) => void;
 }
 
 export const useGameStore = create<GameStore>((set) => ({
@@ -84,6 +86,14 @@ export const useGameStore = create<GameStore>((set) => ({
   revealedCards: [],
   myCharacter: 0,
   stakeAmount: 0n,
+  isGuestMode: typeof window !== 'undefined' && localStorage.getItem('bluff_barrel_guest_active') === '1',
+  setGuestMode: (v) => {
+    if (typeof window !== 'undefined') {
+      if (v) localStorage.setItem('bluff_barrel_guest_active', '1');
+      else localStorage.removeItem('bluff_barrel_guest_active');
+    }
+    set({ isGuestMode: v });
+  },
   setGameId: (id) => set({ gameId: id }),
   setGameMode: (mode) => set({ gameMode: mode }),
   setMyCharacter: (idx) => set({ myCharacter: idx }),

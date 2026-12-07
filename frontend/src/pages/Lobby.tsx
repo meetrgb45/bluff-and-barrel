@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useAccount, useConnect, useDisconnect, useWriteContract, usePublicClient } from 'wagmi';
+import { useConnect, useDisconnect, useWriteContract, usePublicClient } from 'wagmi';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   GAME_ADDRESS, GAME_ABI,
@@ -9,8 +9,9 @@ import {
 } from '../lib/contracts';
 import { CHARACTERS } from '../lib/characters';
 import { useGameStore } from '../stores/gameStore';
-import { getGasOverrides } from '../lib/gas';
+import { formatTxError } from '../lib/gas';
 import { useCBluffChips } from '../hooks/useCBluffChips';
+import { useActivePlayer } from '../hooks/useActivePlayer';
 
 type Mode = 'basic' | 'devil' | 'chaos';
 
@@ -41,7 +42,7 @@ const MODE_CONFIG: Record<Mode, { address: `0x${string}`; abi: any; label: strin
 };
 
 export default function Lobby() {
-  const { address, isConnected } = useAccount();
+  const { address, isConnected, isGuest, isReady, setGuestMode, sendTx } = useActivePlayer();
   const { connectors, connect } = useConnect();
   const { disconnect } = useDisconnect();
   const { writeContractAsync } = useWriteContract();
@@ -95,25 +96,26 @@ export default function Lobby() {
           await authorizeOperator(modeContract.address);
           setLoading('Creating...');
         }
-        const hash = await writeContractAsync({ address: modeContract.address, abi: modeContract.abi, functionName: 'createGameWithChips', args: [myCharacter, stakeAmount], ...(await getGasOverrides(publicClient!)) });
+        const hash = await sendTx({ address: modeContract.address, abi: modeContract.abi, functionName: 'createGameWithChips', args: [myCharacter, stakeAmount] });
         const receipt = await publicClient!.waitForTransactionReceipt({ hash });
         const gameLogs = receipt.logs.filter(l => l.address.toLowerCase() === modeContract.address.toLowerCase() && l.topics.length >= 2);
         const gameId = gameLogs.length > 0 ? Number(BigInt(gameLogs[0].topics[1]!)) : 0;
         navigate(`/game/${mode}/${gameId}`);
       } else {
         if (stakeAmount > 0n) {
+          if (isGuest) { setError('Connect MetaMask wallet for USDC stakes'); setLoading(''); return; }
           setLoading('Approving USDC...');
-          const approveHash = await writeContractAsync({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [modeContract.address, stakeAmount], ...(await getGasOverrides(publicClient!)) });
+          const approveHash = await writeContractAsync({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [modeContract.address, stakeAmount] });
           await publicClient!.waitForTransactionReceipt({ hash: approveHash });
           setLoading('Creating...');
         }
-        const hash = await writeContractAsync({ address: modeContract.address, abi: modeContract.abi, functionName: 'createGame', args: [myCharacter, stakeAmount], ...(await getGasOverrides(publicClient!)) });
+        const hash = await sendTx({ address: modeContract.address, abi: modeContract.abi, functionName: 'createGame', args: [myCharacter, stakeAmount] });
         const receipt = await publicClient!.waitForTransactionReceipt({ hash });
         const gameLogs = receipt.logs.filter(l => l.address.toLowerCase() === modeContract.address.toLowerCase() && l.topics.length >= 2);
         const gameId = gameLogs.length > 0 ? Number(BigInt(gameLogs[0].topics[1]!)) : 0;
         navigate(`/game/${mode}/${gameId}`);
       }
-    } catch (e: any) { setError(e.shortMessage || e.message); }
+    } catch (e: any) { setError(formatTxError(e)); }
     setLoading('');
   };
 
@@ -141,16 +143,16 @@ export default function Lobby() {
           }
           setLoading('Joining...');
         } else {
+          if (isGuest) { setError('Connect MetaMask wallet to join USDC tables'); setLoading(''); return; }
           setLoading('Approving USDC...');
-          const approveHash = await writeContractAsync({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [modeContract.address, stakeAmount], ...(await getGasOverrides(publicClient!)) });
+          const approveHash = await writeContractAsync({ address: USDC_ADDRESS, abi: USDC_ABI, functionName: 'approve', args: [modeContract.address, stakeAmount] });
           await publicClient!.waitForTransactionReceipt({ hash: approveHash });
           setLoading('Joining...');
         }
       }
-      const hash = await writeContractAsync({ address: modeContract.address, abi: modeContract.abi, functionName: 'joinGame', args: [BigInt(joinId), myCharacter], ...(await getGasOverrides(publicClient!)) });
-      await publicClient!.waitForTransactionReceipt({ hash });
+      await sendTx({ address: modeContract.address, abi: modeContract.abi, functionName: 'joinGame', args: [BigInt(joinId), myCharacter], gameId: Number(joinId) });
       navigate(`/game/${mode}/${joinId}`);
-    } catch (e: any) { setError(e.shortMessage || e.message); }
+    } catch (e: any) { setError(formatTxError(e)); }
     setLoading('');
   };
 
@@ -226,11 +228,19 @@ export default function Lobby() {
             </div>
           )}
 
-          {!isConnected ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', width: '100%' }}>
+          {!isReady ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', width: '100%' }}>
+              <button className="btn green" style={{ width: '100%', padding: '0.75rem', fontSize: '1.05rem' }} onClick={() => setGuestMode(true)}>
+                Play as Guest (No Wallet · 0 ETH)
+              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%' }}>
+                <div style={{ flex: 1, height: 1, background: '#8b7b5a40' }} />
+                <span style={{ color: '#39361a', fontSize: '0.65rem' }}>OR WALLET (USDC / $CBLUFF)</span>
+                <div style={{ flex: 1, height: 1, background: '#8b7b5a40' }} />
+              </div>
               {connectors.map((connector) => (
                 <button key={connector.uid} className="btn" style={{ width: '100%', padding: '0.6rem', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
-                  onClick={() => connect({ connector })}>
+                  onClick={() => { setGuestMode(false); connect({ connector }); }}>
                   {connector.icon && <img src={connector.icon} alt="" style={{ width: 20, height: 20, borderRadius: '0.2rem' }} />}
                   {connector.name}
                 </button>
@@ -239,8 +249,12 @@ export default function Lobby() {
           ) : (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', paddingBottom: '0.6rem', borderBottom: '1px solid rgba(90,70,50,0.3)' }}>
-                <span style={{ fontSize: '0.7rem', color: '#5a4a3a', fontFamily: 'monospace' }}>{address?.slice(0, 6)}...{address?.slice(-4)}</span>
-                <button onClick={() => disconnect()} style={{ fontSize: '0.6rem', color: '#8b7b5a', cursor: 'pointer', textDecoration: 'underline', background: 'none' }}>Disconnect</button>
+                <span style={{ fontSize: '0.7rem', color: '#39361a', fontFamily: 'monospace' }}>
+                  {isGuest ? `Guest (0 ETH): ${address?.slice(0, 6)}...${address?.slice(-4)}` : `${address?.slice(0, 6)}...${address?.slice(-4)}`}
+                </span>
+                <button onClick={() => isGuest ? setGuestMode(false) : disconnect()} style={{ fontSize: '0.6rem', color: '#39361a', cursor: 'pointer', textDecoration: 'underline', background: 'none' }}>
+                  {isGuest ? 'Use Wallet' : 'Disconnect'}
+                </button>
               </div>
 
               {chipsDeployed && (
@@ -292,7 +306,7 @@ export default function Lobby() {
               {/* Stake token + amount */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', width: '100%' }}>
                 <div style={{ display: 'flex', gap: '0.35rem', width: '100%' }}>
-                  {(['free', 'usdc', ...(mode === 'basic' && chipsDeployed ? ['cbluff'] : [])] as const).map((t) => (
+                  {(['free', ...(isConnected ? ['usdc'] : []), ...(mode === 'basic' && chipsDeployed ? ['cbluff'] : [])] as const).map((t) => (
                     <button
                       key={t}
                       onClick={() => { setStakeToken(t as any); if (t === 'free') setStakeInput(''); }}

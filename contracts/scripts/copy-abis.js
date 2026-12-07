@@ -24,6 +24,7 @@ const CONTRACTS = [
   'MarketBarrelGame.sol/MarketBarrelGame',
   'MockPriceOracle.sol/MockPriceOracle',
   'PythPriceOracle.sol/PythPriceOracle',
+  'BluffForwarder.sol/BluffForwarder',
 ];
 
 fs.mkdirSync(OUT_DIR, { recursive: true });

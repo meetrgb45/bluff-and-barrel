@@ -15,7 +15,7 @@ describe("CBluffChips (ERC-7984)", function () {
     const [owner, p1, p2, treasury] = await ethers.getSigners();
 
     const Chips = await ethers.getContractFactory("CBluffChips");
-    const chips = await Chips.deploy();
+    const chips = await Chips.deploy(ethers.ZeroAddress);
     await chips.waitForDeployment();
     const chipsAddr = await chips.getAddress();
 
@@ -33,6 +33,7 @@ describe("CBluffChips (ERC-7984)", function () {
       await revolver.getAddress(),
       ethers.ZeroAddress,
       treasury.address,
+      ethers.ZeroAddress,
     );
     await game.waitForDeployment();
     const gameAddr = await game.getAddress();
@@ -89,6 +90,7 @@ describe("CBluffChips (ERC-7984)", function () {
     await game.connect(p1).createGameWithChips(0, stake);
     await game.connect(p2).joinGame(0, 1);
     await game.connect(p1).startGame(0);
+    await game.connect(p1).dealNextPlayer(0);
     await game.connect(p1).dealNextPlayer(0);
 
     // Check p1 balance reduced by 100 CBLUFF -> 900 CBLUFF

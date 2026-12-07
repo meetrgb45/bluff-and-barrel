@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {FHE, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {ERC2771Context} from "@openzeppelin/contracts/metatx/ERC2771Context.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import "./interfaces/ILiarsBarGame.sol";
 import "./LiarsBarDeck.sol";
@@ -17,7 +18,7 @@ interface IERC20 {
  * @title LiarsBarGame (Zama fhEVM)
  * @notice Decryption flow uses Zama pull-based: makePubliclyDecryptable → publicDecrypt (off-chain) → checkSignatures.
  */
-contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
+contract LiarsBarGame is ZamaEthereumConfig, ERC2771Context, ILiarsBarGame {
     struct Player {
         address addr;
         bool alive;
@@ -65,16 +66,16 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     // Card reveal handles — set by callLiar so accuser can publicDecrypt client-side
     mapping(uint256 => bytes32[]) public revealHandles;
 
-    constructor(address _deck, address _revolver, address _usdc, address _treasury) {
+    constructor(address _deck, address _revolver, address _usdc, address _treasury, address _trustedForwarder) ERC2771Context(_trustedForwarder) {
         deck = LiarsBarDeck(_deck);
         revolver = LiarsBarRevolver(_revolver);
         usdc = IERC20(_usdc);
         treasury = _treasury;
-        owner = msg.sender;
+        owner = _msgSender();
     }
 
     function setChips(address _chips) external {
-        require(msg.sender == owner, "Only owner");
+        require(_msgSender() == owner, "Only owner");
         chips = IERC7984(_chips);
     }
 
@@ -84,13 +85,13 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         gameId = nextGameId++;
         Game storage g = games[gameId];
         g.state = GameState.WaitingForPlayers;
-        g.players[0] = Player(msg.sender, true, 0, false, false, characterId);
+        g.players[0] = Player(_msgSender(), true, 0, false, false, characterId);
         g.aliveCount = 1;
         g.stakeAmount = stakeAmount;
-        if (stakeAmount > 0) require(usdc.transferFrom(msg.sender, address(this), stakeAmount), "USDC failed");
-        revolver.initRevolver(gameId, msg.sender);
-        emit GameCreated(gameId, msg.sender);
-        emit PlayerJoined(gameId, msg.sender, 0);
+        if (stakeAmount > 0) require(usdc.transferFrom(_msgSender(), address(this), stakeAmount), "USDC failed");
+        revolver.initRevolver(gameId, _msgSender());
+        emit GameCreated(gameId, _msgSender());
+        emit PlayerJoined(gameId, _msgSender(), 0);
     }
 
     function createGameWithChips(uint8 characterId, uint256 stakeAmount) external returns (uint256 gameId) {
@@ -98,18 +99,18 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         gameId = nextGameId++;
         Game storage g = games[gameId];
         g.state = GameState.WaitingForPlayers;
-        g.players[0] = Player(msg.sender, true, 0, false, false, characterId);
+        g.players[0] = Player(_msgSender(), true, 0, false, false, characterId);
         g.aliveCount = 1;
         g.stakeAmount = stakeAmount;
         g.useChips = true;
         if (stakeAmount > 0) {
             euint64 stakeEnc = FHE.asEuint64(uint64(stakeAmount));
             FHE.allowTransient(stakeEnc, address(chips));
-            chips.confidentialTransferFrom(msg.sender, address(this), stakeEnc);
+            chips.confidentialTransferFrom(_msgSender(), address(this), stakeEnc);
         }
-        revolver.initRevolver(gameId, msg.sender);
-        emit GameCreated(gameId, msg.sender);
-        emit PlayerJoined(gameId, msg.sender, 0);
+        revolver.initRevolver(gameId, _msgSender());
+        emit GameCreated(gameId, _msgSender());
+        emit PlayerJoined(gameId, _msgSender(), 0);
     }
 
     function joinGame(uint256 gameId, uint8 characterId) external {
@@ -117,27 +118,27 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         if (g.state != GameState.WaitingForPlayers) revert NotInCorrectPhase();
         uint8 idx = _playerCount(g);
         if (idx >= 4) revert GameFull();
-        for (uint8 i = 0; i < idx; i++) if (g.players[i].addr == msg.sender) revert AlreadyJoined();
-        g.players[idx] = Player(msg.sender, true, 0, false, false, characterId);
+        for (uint8 i = 0; i < idx; i++) if (g.players[i].addr == _msgSender()) revert AlreadyJoined();
+        g.players[idx] = Player(_msgSender(), true, 0, false, false, characterId);
         g.aliveCount++;
         if (g.stakeAmount > 0) {
             if (g.useChips) {
                 euint64 stakeEnc = FHE.asEuint64(uint64(g.stakeAmount));
                 FHE.allowTransient(stakeEnc, address(chips));
-                chips.confidentialTransferFrom(msg.sender, address(this), stakeEnc);
+                chips.confidentialTransferFrom(_msgSender(), address(this), stakeEnc);
             } else {
-                require(usdc.transferFrom(msg.sender, address(this), g.stakeAmount), "USDC failed");
+                require(usdc.transferFrom(_msgSender(), address(this), g.stakeAmount), "USDC failed");
             }
         }
-        revolver.initRevolver(gameId, msg.sender);
-        emit PlayerJoined(gameId, msg.sender, idx);
+        revolver.initRevolver(gameId, _msgSender());
+        emit PlayerJoined(gameId, _msgSender(), idx);
     }
 
     function startGame(uint256 gameId) external {
         Game storage g = games[gameId];
         if (g.state != GameState.WaitingForPlayers) revert NotInCorrectPhase();
         if (_playerCount(g) < 2) revert GameNotFull();
-        require(msg.sender == g.players[0].addr, "Only host");
+        require(_msgSender() == g.players[0].addr, "Only host");
         g.playerCount = uint8(_playerCount(g));
         g.state = GameState.Dealing;
         emit GameStarted(gameId);
@@ -149,24 +150,24 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     function playCards(uint256 gameId, uint8[] calldata cardIndices) external {
         Game storage g = games[gameId];
         if (g.state != GameState.PlayerTurn) revert NotInCorrectPhase();
-        if (msg.sender != g.players[g.currentTurnIndex].addr) revert NotYourTurn();
+        if (_msgSender() != g.players[g.currentTurnIndex].addr) revert NotYourTurn();
         if (cardIndices.length < 1 || cardIndices.length > 3) revert InvalidCardCount();
-        deck.markCardsPlayed(gameId * 100 + g.round, msg.sender, cardIndices);
-        g.lastClaimant = msg.sender;
+        deck.markCardsPlayed(gameId * 100 + g.round, _msgSender(), cardIndices);
+        g.lastClaimant = _msgSender();
         g.lastClaimCount = uint8(cardIndices.length);
         g.lastPlayedCount = uint8(cardIndices.length);
         for (uint8 i = 0; i < cardIndices.length; i++) g.lastPlayedIndices[i] = cardIndices[i];
-        _addPoints(gameId, _playerIndex(gameId, msg.sender), uint8(cardIndices.length));
-        emit CardsPlayed(gameId, msg.sender, uint8(cardIndices.length));
+        _addPoints(gameId, _playerIndex(gameId, _msgSender()), uint8(cardIndices.length));
+        emit CardsPlayed(gameId, _msgSender(), uint8(cardIndices.length));
         _advanceTurn(gameId);
     }
 
     function callLiar(uint256 gameId) external {
         Game storage g = games[gameId];
         if (g.state != GameState.PlayerTurn) revert NotInCorrectPhase();
-        if (msg.sender != g.players[g.currentTurnIndex].addr) revert NotYourTurn();
+        if (_msgSender() != g.players[g.currentTurnIndex].addr) revert NotYourTurn();
         if (g.lastClaimant == address(0)) revert NothingToChallenge();
-        if (msg.sender == g.lastClaimant) revert CannotChallengeSelf();
+        if (_msgSender() == g.lastClaimant) revert CannotChallengeSelf();
 
         g.state = GameState.Challenging;
         g.turnDeadline = block.timestamp + TURN_TIMEOUT;
@@ -184,7 +185,7 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
         FHE.makePubliclyDecryptable(ebool.wrap(challengeHandle));
         g.pendingChallengeHandle = challengeHandle;
 
-        emit LiarCalled(gameId, msg.sender, g.lastClaimant);
+        emit LiarCalled(gameId, _msgSender(), g.lastClaimant);
     }
 
     /**
@@ -201,7 +202,7 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     ) external {
         Game storage g = games[gameId];
         if (g.state != GameState.Challenging) revert NotInCorrectPhase();
-        require(_isParticipant(gameId, msg.sender), "Not a participant");
+        require(_isParticipant(gameId, _msgSender()), "Not a participant");
 
         // Verify proof and decode verified cleartext from abiEncodedClearValues
         bytes32[] memory handles = new bytes32[](1);
@@ -240,7 +241,7 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     ) external {
         Game storage g = games[gameId];
         if (g.state != GameState.Spinning) revert NotInCorrectPhase();
-        require(_isParticipant(gameId, msg.sender), "Not participant");
+        require(_isParticipant(gameId, _msgSender()), "Not participant");
 
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = g.pendingSpinHandle;
@@ -278,7 +279,7 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     ) external {
         Game storage g = games[gameId];
         if (g.state != GameState.Spinning) revert NotInCorrectPhase();
-        require(_isParticipant(gameId, msg.sender), "Not participant");
+        require(_isParticipant(gameId, _msgSender()), "Not participant");
 
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = g.pendingSpinHandle;
@@ -302,20 +303,20 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     function useDoubleSpin(uint256 gameId) external {
         Game storage g = games[gameId];
         if (g.state != GameState.Spinning) revert NotInCorrectPhase();
-        require(msg.sender == g.pendingSpinner, "Not the spinner");
-        uint8 idx = _playerIndex(gameId, msg.sender);
+        require(_msgSender() == g.pendingSpinner, "Not the spinner");
+        uint8 idx = _playerIndex(gameId, _msgSender());
         if (g.players[idx].hasUsedDoubleSpin) revert AlreadyUsedDoubleSpin();
         g.players[idx].hasUsedDoubleSpin = true;
         g.pendingIsDoubleSpin = true;
-        emit DoubleSpinUsed(gameId, msg.sender);
-        bytes32 handle = revolver.beginDoubleSpin(gameId, msg.sender);
+        emit DoubleSpinUsed(gameId, _msgSender());
+        bytes32 handle = revolver.beginDoubleSpin(gameId, _msgSender());
         g.pendingSpinHandle = handle;
     }
 
     function useExecute(uint256 gameId) external {
         Game storage g = games[gameId];
         if (g.state != GameState.PlayerTurn) revert NotInCorrectPhase();
-        if (msg.sender != g.players[g.currentTurnIndex].addr) revert NotYourTurn();
+        if (_msgSender() != g.players[g.currentTurnIndex].addr) revert NotYourTurn();
         uint8 myIdx = g.currentTurnIndex;
         if (g.players[myIdx].points < 5) revert InsufficientPoints();
         if (g.players[myIdx].hasUsedExecute) revert AlreadyUsedExecute();
@@ -327,7 +328,7 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
             if (g.players[i].points < lowestScore) { lowestScore = g.players[i].points; targetIdx = i; }
         }
         require(targetIdx != type(uint8).max, "No valid target");
-        emit ExecuteUsed(gameId, msg.sender, g.players[targetIdx].addr);
+        emit ExecuteUsed(gameId, _msgSender(), g.players[targetIdx].addr);
         _eliminatePlayer(gameId, g.players[targetIdx].addr);
     }
 
@@ -406,7 +407,7 @@ contract LiarsBarGame is ZamaEthereumConfig, ILiarsBarGame {
     function dealNextPlayer(uint256 gameId) external {
         Game storage g = games[gameId];
         require(g.state == GameState.Dealing, "Not in Dealing state");
-        require(_isParticipant(gameId, msg.sender), "Not a participant");
+        require(_isParticipant(gameId, _msgSender()), "Not a participant");
         uint256 rid = gameId * 100 + g.round;
         bool done = deck.dealNextPlayer(rid);
         if (done) {

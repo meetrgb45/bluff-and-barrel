@@ -3,18 +3,19 @@
 ## Deployed on Ethereum Sepolia
 
 ```
-Revolver:              0x6778664E42A95c1E52f25949228B74a195063292
-CBluffChips (ERC7984): 0xa8F9c55d817e6e04E31D80A7D064697d5ADE5A2D
-Basic Game:            0xcd3D4DA84B2fDEBe2a874560AF91244EDfEe1f91
-Basic Deck:            0x58B990338Ee1C70d6D356d7EFe38C1bd6D4452Dd
-Devil Game:            0x2FaB9916571955f61596A2bBe80fe611F2549f4A
-Devil Deck:            0xf55b47B02e1e2152f75360e498aBb83aF88F4E0f
-Chaos Game:            0xF400F557e9AD4d5cb23bd98Af2ADf658fAD0B4fC
-Chaos Deck:            0x6b3C0eB65366Ea65AfCD0F4cB40989b5cbCb9392
+BluffForwarder:        0x8B67356514b9E7BCF5af3EEb67950C37E3DA411a
+Revolver:              0xdd6acC18886D8c68BCdfB79148313A8Ca66C15d3
+CBluffChips (ERC7984): 0xEbeC96883A57e89Fa788d697B4A9dA43041B572C
+Basic Game:            0xBC6a9fF890839424D7e93154d6E7a9340BeB6232
+Basic Deck:            0xa75D02cd8596c82b47Acf573bBA2F271B2735D63
+Devil Game:            0x9b8eC5d4d603fa7AEB1D50B7b074064c2Cd0DE39
+Devil Deck:            0x37D87D357f951d919F12484c897c19dbbB5F826a
+Chaos Game:            0xBdd750d59947819b923163AE43722978A264414d
+Chaos Deck:            0x44be7D331d13FB46129bd263225Dfd9Da31A9410
 USDC:                  0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238
-BTC 1 Min Market:      0x5E667c4fA5F08938b563518e54EAEc998dd9EB58
+BTC 1 Min Market:      0xBFf04e54F32A03e7ec1e0778ccEF1E66223c1A18
 PythPriceOracle:       0x521cdc02BFbdA8497f48E03C111A8a314F084319
-MarketBarrelGame:      0x7408758510EF91D5395cBAe08fb4EBE7a50361d6
+MarketBarrelGame:      0x0cC95ba3295e90A53686fcE806248ab1c3338D86
 ```
 
 ---
@@ -40,7 +41,7 @@ All from `@zama-fhe/react-sdk` + `@zama-fhe/sdk`. `ZamaProvider` in `App.tsx` ha
 createGame(characterId, stakeAmount) → gameId
 joinGame(gameId, characterId)
 startGame(gameId)                    // host only, 2–4 players
-dealNextPlayer(gameId)               // any participant can call; host drives 3× via useAutoAction
+dealNextPlayer(gameId)               // any participant can call; host drives 1× per alive player via useAutoAction
                                      // if host is eliminated, first alive player takes over
 playCards(gameId, cardIndices[])     // Basic + Devil
 playCard(gameId, cardIndex)          // Chaos only (single card)
@@ -138,11 +139,11 @@ Card values: `0=Ace/King, 1=King/Queen, 2=Queen/Master, 3=Joker/Chaos, 4=Devil`
 
 ## Dealing Architecture (HCU-split)
 
-Each deal is split across 4 transactions to stay within the Zama Sepolia HCU limit (20M per tx):
+Each deal is split across separate transactions to stay well within the Zama Sepolia HCU limit (20M per tx) and keep `startGame()` gas low:
 
 ```
-startGame()          → deck.initDeal(rid, players)    — deals player 0 (~75 FHE ops)
-dealNextPlayer() ×3  → deck.dealNextPlayer(rid)       — deals players 1,2,3 (~75 ops each)
+startGame()          → deck.initDeal(rid, players)    — initializes pool only (~250k gas)
+dealNextPlayer() ×N  → deck.dealNextPlayer(rid)       — deals each alive player 1-by-1 (~75 ops each)
 ```
 
 `dealNextPlayer` requires `_isParticipant` — any alive player can call it. `useAutoAction` in the frontend assigns the role to the **first alive player** (falls back from player[0] if the host was eliminated).

@@ -1,0 +1,51 @@
+import { ethers } from 'ethers';
+
+const RPC_URL = process.env.ETH_SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com';
+const FORWARDER_ADDRESS = process.env.FORWARDER_ADDRESS || '0x8B67356514b9E7BCF5af3EEb67950C37E3DA411a';
+
+const FORWARDER_ABI = [
+  'function execute((address from, address to, uint256 value, uint256 gas, uint256 deadline, bytes data, bytes signature) request) external payable',
+  'function verify((address from, address to, uint256 value, uint256 gas, uint256 deadline, bytes data, bytes signature) request) external view returns (bool)',
+];
+
+const provider = new ethers.JsonRpcProvider(RPC_URL);
+const relayerKey =
+  process.env.RELAYER_PRIVATE_KEY ||
+  (process.env.BOT_PRIVATE_KEYS || '').split(',').map((k) => k.trim()).find(Boolean) ||
+  '';
+
+const relayer = relayerKey ? new ethers.Wallet(relayerKey, provider) : null;
+
+export function getRelayerStatus() {
+  return {
+    enabled: Boolean(relayer && FORWARDER_ADDRESS !== ethers.ZeroAddress),
+    address: relayer ? relayer.address : null,
+    forwarder: FORWARDER_ADDRESS,
+  };
+}
+
+export async function relayForwardRequest(request, forwarderOverride) {
+  if (!relayer) throw new Error('Relayer not configured (set RELAYER_PRIVATE_KEY on ws-server)');
+  const fwdAddr = forwarderOverride || FORWARDER_ADDRESS;
+  if (!fwdAddr || fwdAddr === ethers.ZeroAddress) {
+    throw new Error('FORWARDER_ADDRESS not configured');
+  }
+
+  const forwarder = new ethers.Contract(fwdAddr, FORWARDER_ABI, relayer);
+  const reqTuple = {
+    from: request.from,
+    to: request.to,
+    value: BigInt(request.value || 0),
+    gas: BigInt(request.gas || 5_000_000),
+    deadline: Number(request.deadline),
+    data: request.data,
+    signature: request.signature,
+  };
+
+  const valid = await forwarder.verify(reqTuple);
+  if (!valid) throw new Error('Invalid or expired forwarder signature');
+
+  const tx = await forwarder.execute(reqTuple, { value: reqTuple.value });
+  await tx.wait();
+  return tx.hash;
+}

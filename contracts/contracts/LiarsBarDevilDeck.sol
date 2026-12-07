@@ -54,11 +54,6 @@ contract LiarsBarDevilDeck is ZamaEthereumConfig {
 
         uint8 idx = 0;
         while (idx < PLAYER_COUNT && players[idx] == address(0)) idx++;
-        if (idx < PLAYER_COUNT) {
-            p = _dealPlayer(rid, players[idx], p);
-            idx++;
-        }
-        while (idx < PLAYER_COUNT && players[idx] == address(0)) idx++;
 
         _dealState[rid] = DealState({ pool: p, players: players, nextPlayerIndex: idx, active: idx < PLAYER_COUNT });
     }

@@ -1,8 +1,10 @@
 import { useCallback } from 'react';
-import { useAccount, usePublicClient } from 'wagmi';
+import { usePublicClient } from 'wagmi';
 import { useZamaSDK } from '@zama-fhe/react-sdk';
 import { DECK_ADDRESS, DECK_ABI, DEVIL_DECK_ADDRESS, DEVIL_DECK_ABI, CHAOS_DECK_ADDRESS, CHAOS_DECK_ABI } from '../lib/contracts';
 import { useGameStore } from '../stores/gameStore';
+import { useActivePlayer } from './useActivePlayer';
+import { getGuestZamaSDK } from '../lib/guestWallet';
 
 function getDeckContract(mode: string) {
   if (mode === 'devil') return { address: DEVIL_DECK_ADDRESS, abi: DEVIL_DECK_ABI };
@@ -11,16 +13,16 @@ function getDeckContract(mode: string) {
 }
 
 export function useMyHand() {
-  const { address, isConnected } = useAccount();
+  const { address, isReady, isGuest } = useActivePlayer();
   const publicClient = usePublicClient();
-  const sdk = useZamaSDK();
+  const walletSdk = useZamaSDK();
   const gameId = useGameStore((s) => s.gameId);
   const gameMode = useGameStore((s) => s.gameMode);
   const round = useGameStore((s) => s.round);
   const setMyHand = useGameStore((s) => s.setMyHand);
 
   const decryptHand = useCallback(async () => {
-    if (!address || !publicClient || gameId === null || !isConnected) return;
+    if (!address || !publicClient || gameId === null || !isReady) return;
 
     const deckGameId = BigInt(gameId) * 100n + BigInt(round);
     const { address: deckAddr, abi: deckAbi } = getDeckContract(gameMode);
@@ -37,16 +39,14 @@ export function useMyHand() {
       const ZERO = '0x0000000000000000000000000000000000000000000000000000000000000000';
       if (handles.every(h => h === ZERO)) return;
 
-      // Step 2: decrypt using @zama-fhe/sdk — sdk.decryption.decryptValues handles
-      // keypair generation, EIP-712, permit management, and caching automatically.
-      // Batches all handles into one relayer call per contract.
       const inputs = handles
         .filter(h => h !== ZERO)
         .map(h => ({ encryptedValue: h, contractAddress: deckAddr }));
 
       if (inputs.length === 0) return;
 
-      const result = await sdk.decryption.decryptValues(inputs);
+      const activeSdk = isGuest ? getGuestZamaSDK(publicClient) : walletSdk;
+      const result = await activeSdk.decryption.decryptValues(inputs);
 
       const hand: (number | null)[] = handles.map(h => {
         if (h === ZERO) return null;
@@ -58,7 +58,7 @@ export function useMyHand() {
     } catch (e) {
       console.error('[useMyHand] decrypt error:', e);
     }
-  }, [address, publicClient, sdk, gameId, gameMode, round, isConnected, setMyHand]);
+  }, [address, publicClient, walletSdk, gameId, gameMode, round, isReady, isGuest, setMyHand]);
 
   return { decryptHand };
 }

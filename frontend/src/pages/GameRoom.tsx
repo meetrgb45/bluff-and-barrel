@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
+import { usePublicClient } from 'wagmi';
 import { useDecryptPublicValues, useZamaSDK } from '@zama-fhe/react-sdk';
 import { BTC_MARKET_ADDRESS, BTC_MARKET_ABI, fetchBtcPrice } from '../lib/btcMarket';
+import { useActivePlayer } from '../hooks/useActivePlayer';
+import { getGuestZamaSDK } from '../lib/guestWallet';
 import { useGameStore } from '../stores/gameStore';
 import { useGameState } from '../hooks/useGameState';
 import { useMyHand } from '../hooks/useMyHand';
@@ -18,7 +20,7 @@ import {
   DEVIL_DECK_ADDRESS, DEVIL_DECK_ABI,
   CHAOS_DECK_ADDRESS, CHAOS_DECK_ABI,
 } from '../lib/contracts';
-import { getGasOverrides } from '../lib/gas';
+import { formatTxError } from '../lib/gas';
 import { sounds, isMuted, toggleMute } from '../lib/sounds';
 import { shortenAddress, targetName } from '../lib/cardUtils';
 import { CHARACTERS } from '../lib/characters';
@@ -36,10 +38,9 @@ function getModeConfig(mode: GameMode) {
 
 // ─── Dealing progress indicator ─────────────────────────────────────────────
 function DealingProgress({ gameId, gameMode, round }: { gameId: number; gameMode: string; round: number }) {
-  const { address } = useAccount();
+  const { address, isGuest, sendTx } = useActivePlayer();
+  const walletSdk = useZamaSDK();
   const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
-  const sdk = useZamaSDK();
   const [step, setStep] = useState(0); // 0 = unknown, 1-4 = players dealt
   const [showManualDeal, setShowManualDeal] = useState(false);
   const [dealingManual, setDealingManual] = useState(false);
@@ -55,23 +56,23 @@ function DealingProgress({ gameId, gameMode, round }: { gameId: number; gameMode
   }, [gameId, round]);
 
   const placeDealingBtcBet = async (dir: 0 | 1) => {
-    if (!address || !publicClient || !sdk || btcBetStatus) return;
+    const activeSdk = isGuest && publicClient ? getGuestZamaSDK(publicClient) : walletSdk;
+    if (!address || !publicClient || !activeSdk || btcBetStatus) return;
     setBtcBetStatus(dir === 1 ? 'Locking ▲ UP...' : 'Locking ▼ DOWN...');
     try {
       const curRound = await publicClient.readContract({
         address: BTC_MARKET_ADDRESS, abi: BTC_MARKET_ABI, functionName: 'getCurrentRound',
       }) as bigint;
-      const { encryptedValues, inputProof } = await sdk.encrypt({
+      const { encryptedValues, inputProof } = await activeSdk.encrypt({
         values: [{ type: 'euint8', value: BigInt(dir) }],
         contractAddress: BTC_MARKET_ADDRESS,
         userAddress: address,
       });
-      const hash = await writeContractAsync({
+      await sendTx({
         address: BTC_MARKET_ADDRESS, abi: BTC_MARKET_ABI,
         functionName: 'placeBet',
         args: [curRound, encryptedValues[0], inputProof],
       });
-      await publicClient.waitForTransactionReceipt({ hash });
       setBtcBetStatus(dir === 1 ? '🔒 Locked ▲ UP!' : '🔒 Locked ▼ DOWN!');
     } catch (e: any) {
       setBtcBetStatus(e?.shortMessage || 'Round not open / no PTS');
@@ -106,12 +107,12 @@ function DealingProgress({ gameId, gameMode, round }: { gameId: number; gameMode
     setDealingManual(true);
     try {
       const { address: gameAddr, abi } = getModeConfig(gameMode as GameMode);
-      const hash = await writeContractAsync({
+      await sendTx({
         address: gameAddr, abi,
         functionName: 'dealNextPlayer',
         args: [BigInt(gameId)],
+        gameId,
       });
-      await publicClient.waitForTransactionReceipt({ hash });
       wsNotify();
     } catch {}
     setDealingManual(false);
@@ -163,11 +164,9 @@ export default function GameRoom() {
   const mode = (modeParam || 'basic') as GameMode;
   const { address: gameContractAddress, abi: gameAbi } = getModeConfig(mode);
   const navigate = useNavigate();
-  const { address, isConnected } = useAccount();
-  const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
-  // fhevmReady = wallet is connected and ZamaProvider (in App.tsx) is active
-  const fhevmReady = isConnected;
+  const { address, isReady, sendTx } = useActivePlayer();
+  // fhevmReady = wallet or guest session is active
+  const fhevmReady = isReady;
   const setGameId = useGameStore((s) => s.setGameId);
   const setGameMode = useGameStore((s) => s.setGameMode);
   const stakeAmount = useGameStore((s) => s.stakeAmount);
@@ -402,20 +401,24 @@ export default function GameRoom() {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         if (attempt > 0) await new Promise(r => setTimeout(r, 3000));
-        const hash = await writeContractAsync({
+        await sendTx({
           address: gameContractAddress, abi: gameAbi,
           functionName: 'startGame',
           args: [BigInt(id!)],
+          gameId: Number(id!),
         });
-        await publicClient!.waitForTransactionReceipt({ hash });
         wsNotify();
         sounds.gameStart();
         setLoading(false);
         return;
       } catch (e: any) {
-        if (/user rejected|denied/i.test(e?.message || '')) { setLoading(false); return; }
+        if (/user rejected|denied|insufficient funds/i.test(e?.message || '')) {
+          if (/insufficient funds/i.test(e?.message || '')) setError(formatTxError(e));
+          setLoading(false);
+          return;
+        }
         if (attempt === 0) continue; // retry once
-        setError(e.shortMessage || e.message || 'Transaction failed');
+        setError(formatTxError(e));
       }
     }
     setLoading(false);
@@ -426,11 +429,11 @@ export default function GameRoom() {
     setError('');
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const gas = await getGasOverrides(publicClient!);
-        const hash = mode === 'chaos'
-          ? await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'playCard', args: [BigInt(id!), selectedCards[0]], ...gas })
-          : await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'playCards', args: [BigInt(id!), selectedCards.map((i) => i)], ...gas });
-        await publicClient!.waitForTransactionReceipt({ hash });
+        if (mode === 'chaos') {
+          await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'playCard', args: [BigInt(id!), selectedCards[0]], gameId: Number(id!) });
+        } else {
+          await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'playCards', args: [BigInt(id!), selectedCards.map((i) => i)], gameId: Number(id!) });
+        }
         markCardsPlayed(selectedCards);
         notifyStateChanged();
         sounds.cardsFlip();
@@ -438,11 +441,12 @@ export default function GameRoom() {
       } catch (e: any) {
         const msg = e.shortMessage || e.message || '';
         if (/user rejected|denied/i.test(msg)) { setError(''); return; }
-        if (attempt < 2 && /gas|fee|insufficient/i.test(msg)) {
+        if (/insufficient funds/i.test(msg)) { setError(formatTxError(e)); return; }
+        if (attempt < 2 && /gas|fee/i.test(msg)) {
           await new Promise(r => setTimeout(r, 1500));
           continue;
         }
-        setError(msg || 'Transaction failed');
+        setError(formatTxError(e));
       }
     }
   };
@@ -451,20 +455,19 @@ export default function GameRoom() {
     setError('');
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const gas = await getGasOverrides(publicClient!);
-        const hash = await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: 'callLiar', args: [BigInt(id!)], ...gas });
-        await publicClient!.waitForTransactionReceipt({ hash });
+        await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'callLiar', args: [BigInt(id!)], gameId: Number(id!) });
         notifyStateChanged();
         sounds.liar();
         return;
       } catch (e: any) {
         const msg = e.shortMessage || e.message || '';
         if (/user rejected|denied/i.test(msg)) { setError(''); return; }
-        if (attempt < 2 && /gas|fee|insufficient/i.test(msg)) {
+        if (/insufficient funds/i.test(msg)) { setError(formatTxError(e)); return; }
+        if (attempt < 2 && /gas|fee/i.test(msg)) {
           await new Promise(r => setTimeout(r, 1500));
           continue;
         }
-        setError(msg || 'Transaction failed');
+        setError(formatTxError(e));
       }
     }
   };
@@ -661,9 +664,8 @@ export default function GameRoom() {
                       <button key={pIdx} className="btn red" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem', padding: '0.8rem' }} onClick={async () => {
                         for (let attempt = 0; attempt < 3; attempt++) {
                           try {
-                            const gas = await getGasOverrides(publicClient!);
                             const fn = state === 'MultiTargeting' ? 'chooseTargetMulti' : 'chooseTarget';
-                            await writeContractAsync({ address: gameContractAddress, abi: gameAbi, functionName: fn, args: [BigInt(id!), p.addr], ...gas });
+                            await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: fn, args: [BigInt(id!), p.addr], gameId: Number(id!) });
                             notifyStateChanged();
                             return;
                           } catch (e: any) {

@@ -3,15 +3,15 @@ import { ethers } from 'ethers';
 const RPC_URL = process.env.ETH_SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com';
 
 const ADDRESSES = {
-  basic: process.env.GAME_ADDRESS || '0xcd3D4DA84B2fDEBe2a874560AF91244EDfEe1f91',
-  devil: process.env.DEVIL_GAME_ADDRESS || '0x2FaB9916571955f61596A2bBe80fe611F2549f4A',
-  chaos: process.env.CHAOS_GAME_ADDRESS || '0xF400F557e9AD4d5cb23bd98Af2ADf658fAD0B4fC',
+  basic: process.env.GAME_ADDRESS || '0xBC6a9fF890839424D7e93154d6E7a9340BeB6232',
+  devil: process.env.DEVIL_GAME_ADDRESS || '0x9b8eC5d4d603fa7AEB1D50B7b074064c2Cd0DE39',
+  chaos: process.env.CHAOS_GAME_ADDRESS || '0xBdd750d59947819b923163AE43722978A264414d',
 };
 
 const DECK_ADDRESSES = {
-  basic: process.env.DECK_ADDRESS || '0x58B990338Ee1C70d6D356d7EFe38C1bd6D4452Dd',
-  devil: process.env.DEVIL_DECK_ADDRESS || '0xf55b47B02e1e2152f75360e498aBb83aF88F4E0f',
-  chaos: process.env.CHAOS_DECK_ADDRESS || '0x6b3C0eB65366Ea65AfCD0F4cB40989b5cbCb9392',
+  basic: process.env.DECK_ADDRESS || '0xa75D02cd8596c82b47Acf573bBA2F271B2735D63',
+  devil: process.env.DEVIL_DECK_ADDRESS || '0x37D87D357f951d919F12484c897c19dbbB5F826a',
+  chaos: process.env.CHAOS_DECK_ADDRESS || '0x44be7D331d13FB46129bd263225Dfd9Da31A9410',
 };
 
 const GAME_ABI = [

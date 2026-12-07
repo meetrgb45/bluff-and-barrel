@@ -1,6 +1,7 @@
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
 import { getBotStatus, fillBotsForGame } from './bots.js';
+import { getRelayerStatus, relayForwardRequest } from './relayer.js';
 
 const PORT = process.env.PORT || 8080;
 
@@ -33,6 +34,25 @@ const server = createServer((req, res) => {
   } else if (req.url === '/bots/status' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(getBotStatus()));
+  } else if (req.url === '/relay/status' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(getRelayerStatus()));
+  } else if (req.url === '/relay/forward' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', async () => {
+      try {
+        const { request, forwarder, gameId } = JSON.parse(body || '{}');
+        if (!request) throw new Error('Missing request');
+        const hash = await relayForwardRequest(request, forwarder);
+        if (gameId !== undefined) notifyRoom(String(gameId));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, hash }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: e?.shortMessage || e?.message || 'Relay failed' }));
+      }
+    });
   } else if (req.url === '/bots/fill' && req.method === 'POST') {
     let body = '';
     req.on('data', (chunk) => (body += chunk));

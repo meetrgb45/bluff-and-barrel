@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
+import { usePublicClient } from 'wagmi';
 import { useZamaSDK, useDecryptPublicValues } from '@zama-fhe/react-sdk';
 import { MARKET_BARREL_ADDRESS, MARKET_BARREL_ABI } from '../lib/contracts';
 import { fetchBtcPrice } from '../lib/btcMarket';
@@ -9,6 +9,9 @@ import { CHARACTERS } from '../lib/characters';
 import { shortenAddress } from '../lib/cardUtils';
 import { useCBluffChips } from '../hooks/useCBluffChips';
 import { useGameStore } from '../stores/gameStore';
+import { useActivePlayer } from '../hooks/useActivePlayer';
+import { formatTxError } from '../lib/gas';
+import { getGuestZamaSDK } from '../lib/guestWallet';
 
 const MARKET_STATES = ['WaitingForPlayers', 'Locking', 'Bluffing', 'Settling', 'Spinning', 'GameOver'] as const;
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
@@ -56,10 +59,9 @@ function LiveSparkline({ prices, startPrice }: { prices: number[]; startPrice: n
 export default function MarketGameRoom() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { address, isConnected } = useAccount();
+  const { address, isReady, isGuest, setGuestMode, sendTx } = useActivePlayer();
   const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
-  const sdk = useZamaSDK();
+  const walletSdk = useZamaSDK();
   const decryptPublic = useDecryptPublicValues();
   const myCharacter = useGameStore((s) => s.myCharacter);
 
@@ -167,11 +169,10 @@ export default function MarketGameRoom() {
     setError('');
     setLoading(label);
     try {
-      const hash = await fn();
-      await publicClient!.waitForTransactionReceipt({ hash });
+      await fn();
       await pollChain();
     } catch (e: any) {
-      setError(e?.shortMessage || e?.message || 'Transaction failed');
+      setError(formatTxError(e));
     }
     setLoading('');
   };
@@ -215,23 +216,29 @@ export default function MarketGameRoom() {
             </div>
           )}
 
-          {isConnected && chipsDeployed && (
+          {!isReady && (
+            <button className="btn green" style={{ width: '100%', padding: '0.7rem', fontSize: '1rem' }} onClick={() => setGuestMode(true)}>
+              Play as Guest (No Wallet · 0 ETH)
+            </button>
+          )}
+
+          {isReady && chipsDeployed && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.45rem 0.7rem', background: '#2a1a0a', border: '1px solid #5a4a3a', borderRadius: '0.4rem', fontSize: '0.75rem' }}>
               <span style={{ color: '#fff7db' }}>
                 <span style={{ color: '#c9a84c' }}>$CBLUFF:</span> <strong>{chipsBalance ?? 'Encrypted'}</strong>{' '}
                 {chipsBalance === null && <button onClick={decryptBalance} style={{ fontSize: '0.65rem', color: '#c9a84c', textDecoration: 'underline', background: 'none', cursor: 'pointer' }}>Reveal</button>}
               </span>
               {chipsCanClaim && (
-                <button onClick={() => claimChips().catch((e: any) => setError(e.shortMessage || e.message))} disabled={!!chipsBusy} className="btn green" style={{ fontSize: '0.65rem', padding: '0.2rem 0.55rem' }}>
+                <button onClick={() => claimChips().catch((e: any) => setError(formatTxError(e)))} disabled={!!chipsBusy} className="btn green" style={{ fontSize: '0.65rem', padding: '0.2rem 0.55rem' }}>
                   +1,000 Faucet
                 </button>
               )}
             </div>
           )}
 
-          {isContractDeployed && !isOperator && isConnected && (
+          {isContractDeployed && !isOperator && isReady && (
             <button className="btn" style={{ width: '100%', fontSize: '0.85rem', padding: '0.5rem' }} disabled={!!chipsBusy}
-              onClick={() => authorizeOperator(MARKET_BARREL_ADDRESS).catch((e: any) => setError(e.shortMessage || e.message))}>
+              onClick={() => authorizeOperator(MARKET_BARREL_ADDRESS).catch((e: any) => setError(formatTxError(e)))}>
               {chipsBusy === 'Authorizing...' ? 'Authorizing...' : 'Authorize $CBLUFF Table (7 Days)'}
             </button>
           )}
@@ -242,9 +249,9 @@ export default function MarketGameRoom() {
               style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff', fontSize: '0.9rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset' }} />
           </div>
 
-          <button className="btn green" style={{ fontSize: '1.1rem', padding: '0.65rem' }} disabled={!isContractDeployed || !!loading} onClick={() => runTx('Creating...', async () => {
+          <button className="btn green" style={{ fontSize: '1.1rem', padding: '0.65rem' }} disabled={!isContractDeployed || !isReady || !!loading} onClick={() => runTx('Creating...', async () => {
             const stake = BigInt(Math.floor((parseFloat(entryStakeInput) || 0) * 1e6));
-            const hash = await writeContractAsync({
+            const hash = await sendTx({
               address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
               functionName: 'createGame', args: [myCharacter, stake],
             });
@@ -260,12 +267,11 @@ export default function MarketGameRoom() {
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <input placeholder="Table #" value={joinInput} onChange={(e) => setJoinInput(e.target.value)}
               style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.4rem', background: '#3b260031', color: '#fff', fontSize: '0.95rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset, 0 0 6px #b9974d inset' }} />
-            <button className="btn" style={{ padding: '0.5rem 1.1rem' }} disabled={!isContractDeployed || !joinInput || !!loading} onClick={() => runTx('Joining...', async () => {
-              const hash = await writeContractAsync({
+            <button className="btn" style={{ padding: '0.5rem 1.1rem' }} disabled={!isContractDeployed || !isReady || !joinInput || !!loading} onClick={() => runTx('Joining...', async () => {
+              const hash = await sendTx({
                 address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                functionName: 'joinGame', args: [BigInt(joinInput), myCharacter],
+                functionName: 'joinGame', args: [BigInt(joinInput), myCharacter], gameId: Number(joinInput),
               });
-              await publicClient!.waitForTransactionReceipt({ hash });
               navigate(`/market/${joinInput}`);
               return hash;
             })}>Sit Down</button>
@@ -338,9 +344,9 @@ export default function MarketGameRoom() {
               </div>
               {canChallenge && (
                 <button className="btn red" style={{ fontSize: '0.7rem', padding: '0.25rem 0.7rem' }} disabled={!!loading}
-                  onClick={() => runTx('Calling LIAR...', () => writeContractAsync({
+                  onClick={() => runTx('Calling LIAR...', () => sendTx({
                     address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                    functionName: 'callLiar', args: [BigInt(id), p.addr as `0x${string}`],
+                    functionName: 'callLiar', args: [BigInt(id), p.addr as `0x${string}`], gameId: Number(id),
                   }))}>
                   CALL LIAR!
                 </button>
@@ -366,9 +372,9 @@ export default function MarketGameRoom() {
             {isHost && players.length >= 2 && (
               <button className="btn green" disabled={!!loading} onClick={() => runTx('Starting...', async () => {
                 const { updateData, fee } = await getPythPriceUpdate(publicClient!);
-                return writeContractAsync({
+                return sendTx({
                   address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                  functionName: 'startGame', args: [BigInt(id), updateData], value: fee,
+                  functionName: 'startGame', args: [BigInt(id), updateData], value: fee, gameId: Number(id),
                 });
               })}>Start 1-Min Market</button>
             )}
@@ -378,9 +384,9 @@ export default function MarketGameRoom() {
         {(stateName === 'Locking' || stateName === 'Bluffing') && secsLeft === 0 && (
           <button className="btn green" disabled={!!loading} onClick={() => runTx('Settling candle...', async () => {
             const { updateData, fee } = await getPythPriceUpdate(publicClient!);
-            return writeContractAsync({
+            return sendTx({
               address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-              functionName: 'settleMarketRound', args: [BigInt(id), updateData], value: fee,
+              functionName: 'settleMarketRound', args: [BigInt(id), updateData], value: fee, gameId: Number(id),
             });
           })}>
             {loading || 'Settle 60s Candle'}
@@ -395,9 +401,9 @@ export default function MarketGameRoom() {
             }) as `0x${string}`;
             if (!handle || handle === ZERO_BYTES32) throw new Error('No challenge handle');
             const dec = await decryptPublic.mutateAsync([handle]);
-            return writeContractAsync({
+            return sendTx({
               address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-              functionName: 'publishMarketResult', args: [BigInt(id), dec.abiEncodedClearValues, dec.decryptionProof],
+              functionName: 'publishMarketResult', args: [BigInt(id), dec.abiEncodedClearValues, dec.decryptionProof], gameId: Number(id),
             });
           })}>
             {loading || 'Reveal & Resolve Challenge (KMS)'}
@@ -417,26 +423,26 @@ export default function MarketGameRoom() {
                 }) as `0x${string}`;
                 const dec = await decryptPublic.mutateAsync([handle]);
                 const { updateData, fee } = await getPythPriceUpdate(publicClient!);
-                return writeContractAsync({
+                return sendTx({
                   address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                  functionName: 'publishSpinResult', args: [BigInt(id), dec.abiEncodedClearValues, dec.decryptionProof, updateData], value: fee,
+                  functionName: 'publishSpinResult', args: [BigInt(id), dec.abiEncodedClearValues, dec.decryptionProof, updateData], value: fee, gameId: Number(id),
                 });
               })}>Pull Trigger</button>
 
               {pendingSpinner.toLowerCase() === address?.toLowerCase() && !myPlayer?.usedBribe && (
                 <button className="btn" disabled={!!loading} onClick={() => runTx('Bribing dealer...', async () => {
                   const { updateData, fee } = await getPythPriceUpdate(publicClient!);
-                  return writeContractAsync({
+                  return sendTx({
                     address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                    functionName: 'bribeDealer', args: [BigInt(id), updateData], value: fee,
+                    functionName: 'bribeDealer', args: [BigInt(id), updateData], value: fee, gameId: Number(id),
                   });
                 })}>💸 Bribe (500 $CBLUFF)</button>
               )}
 
               {pendingSpinner.toLowerCase() !== address?.toLowerCase() && (
-                <button className="btn" disabled={!!loading} onClick={() => runTx('Forcing double spin...', () => writeContractAsync({
+                <button className="btn" disabled={!!loading} onClick={() => runTx('Forcing double spin...', () => sendTx({
                   address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                  functionName: 'forceDoubleSpin', args: [BigInt(id)],
+                  functionName: 'forceDoubleSpin', args: [BigInt(id)], gameId: Number(id),
                 }))}>💀 Force Double Spin (250)</button>
               )}
             </div>
@@ -464,9 +470,10 @@ export default function MarketGameRoom() {
                     {pct === 100 ? 'MAX' : `${pct}%`}
                   </button>
                 ))}
-                <button className="btn green" disabled={!!loading || !sdk} onClick={() => runTx('Encrypting & locking...', async () => {
+                <button className="btn green" disabled={!!loading} onClick={() => runTx('Encrypting & locking...', async () => {
+                  const activeSdk = isGuest ? getGuestZamaSDK(publicClient!) : walletSdk;
                   const wagerRaw = BigInt(wagerDisplay) * 1_000_000n;
-                  const { encryptedValues, inputProof } = await sdk!.encrypt({
+                  const { encryptedValues, inputProof } = await activeSdk.encrypt({
                     values: [
                       { type: 'euint8', value: BigInt(selectedDir) },
                       { type: 'euint64', value: wagerRaw },
@@ -474,10 +481,11 @@ export default function MarketGameRoom() {
                     contractAddress: MARKET_BARREL_ADDRESS,
                     userAddress: address!,
                   });
-                  return writeContractAsync({
+                  return sendTx({
                     address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
                     functionName: 'lockPrediction',
                     args: [BigInt(id), encryptedValues[0], encryptedValues[1], inputProof],
+                    gameId: Number(id),
                   });
                 })}>
                   {loading || `🔒 Lock ${wagerDisplay} $CBLUFF`}
@@ -488,17 +496,17 @@ export default function MarketGameRoom() {
             <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
               <span style={{ fontSize: '0.75rem', color: '#abcfb8' }}>🔒 Locked</span>
               <button className="btn green" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
-                onClick={() => runTx('Claiming BULL...', () => writeContractAsync({
-                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 1],
+                onClick={() => runTx('Claiming BULL...', () => sendTx({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 1], gameId: Number(id),
                 }))}>Claim ▲ BULL</button>
               <button className="btn red" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
-                onClick={() => runTx('Claiming BEAR...', () => writeContractAsync({
-                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 0],
+                onClick={() => runTx('Claiming BEAR...', () => sendTx({
+                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 0], gameId: Number(id),
                 }))}>Claim ▼ BEAR</button>
               {!myPlayer.hasShield && (
                 <button className="btn" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
-                  onClick={() => runTx('Buying Shield...', () => writeContractAsync({
-                    address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'buyShield', args: [BigInt(id)],
+                  onClick={() => runTx('Buying Shield...', () => sendTx({
+                    address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'buyShield', args: [BigInt(id)], gameId: Number(id),
                   }))}>Buy Shield (300)</button>
               )}
             </div>

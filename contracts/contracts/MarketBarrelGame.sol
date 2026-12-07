@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {FHE, euint8, euint64, externalEuint8, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {ERC2771Context} from "@openzeppelin/contracts/metatx/ERC2771Context.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import "./LiarsBarRevolver.sol";
 import "./MockPriceOracle.sol";
@@ -18,7 +19,7 @@ import "./MockPriceOracle.sol";
  *           permissionlessly via Pyth/Chainlink/Oracle.
  *         - Includes pot survival power-ups: Buy Shield (300), Double Spin (250), Bribe (500).
  */
-contract MarketBarrelGame is ZamaEthereumConfig {
+contract MarketBarrelGame is ZamaEthereumConfig, ERC2771Context {
     enum MarketState {
         WaitingForPlayers,
         Locking,
@@ -97,16 +98,16 @@ contract MarketBarrelGame is ZamaEthereumConfig {
     event PlayerEliminated(uint256 indexed gameId, address indexed player);
     event GameOver(uint256 indexed gameId, address indexed winner);
 
-    constructor(address _chips, address _revolver, address _oracle, address _treasury) {
+    constructor(address _chips, address _revolver, address _oracle, address _treasury, address _trustedForwarder) ERC2771Context(_trustedForwarder) {
         chips = IERC7984(_chips);
         revolver = LiarsBarRevolver(_revolver);
         oracle = IMarketPriceOracle(_oracle);
         treasury = _treasury;
-        owner = msg.sender;
+        owner = _msgSender();
     }
 
     function setOracle(address _oracle) external {
-        require(msg.sender == owner, "Only owner");
+        require(_msgSender() == owner, "Only owner");
         oracle = IMarketPriceOracle(_oracle);
     }
 
@@ -116,7 +117,7 @@ contract MarketBarrelGame is ZamaEthereumConfig {
         gameId = nextGameId++;
         Game storage g = games[gameId];
         g.state = MarketState.WaitingForPlayers;
-        g.players[0].addr = msg.sender;
+        g.players[0].addr = _msgSender();
         g.players[0].alive = true;
         g.players[0].characterId = characterId;
         g.playerCount = 1;
@@ -126,12 +127,12 @@ contract MarketBarrelGame is ZamaEthereumConfig {
         if (entryStake > 0) {
             euint64 stakeEnc = FHE.asEuint64(uint64(entryStake));
             FHE.allowTransient(stakeEnc, address(chips));
-            chips.confidentialTransferFrom(msg.sender, address(this), stakeEnc);
+            chips.confidentialTransferFrom(_msgSender(), address(this), stakeEnc);
             g.totalPot += entryStake;
         }
-        revolver.initRevolver(gameId, msg.sender);
-        emit GameCreated(gameId, msg.sender, entryStake);
-        emit PlayerJoined(gameId, msg.sender, 0);
+        revolver.initRevolver(gameId, _msgSender());
+        emit GameCreated(gameId, _msgSender(), entryStake);
+        emit PlayerJoined(gameId, _msgSender(), 0);
     }
 
     function joinGame(uint256 gameId, uint8 characterId) external {
@@ -139,10 +140,10 @@ contract MarketBarrelGame is ZamaEthereumConfig {
         require(g.state == MarketState.WaitingForPlayers, "Not waiting");
         require(g.playerCount < 4, "Full");
         for (uint8 i = 0; i < g.playerCount; i++) {
-            require(g.players[i].addr != msg.sender, "Already joined");
+            require(g.players[i].addr != _msgSender(), "Already joined");
         }
         uint8 idx = g.playerCount;
-        g.players[idx].addr = msg.sender;
+        g.players[idx].addr = _msgSender();
         g.players[idx].alive = true;
         g.players[idx].characterId = characterId;
         g.playerCount++;
@@ -151,18 +152,18 @@ contract MarketBarrelGame is ZamaEthereumConfig {
         if (g.entryStake > 0) {
             euint64 stakeEnc = FHE.asEuint64(uint64(g.entryStake));
             FHE.allowTransient(stakeEnc, address(chips));
-            chips.confidentialTransferFrom(msg.sender, address(this), stakeEnc);
+            chips.confidentialTransferFrom(_msgSender(), address(this), stakeEnc);
             g.totalPot += g.entryStake;
         }
-        revolver.initRevolver(gameId, msg.sender);
-        emit PlayerJoined(gameId, msg.sender, idx);
+        revolver.initRevolver(gameId, _msgSender());
+        emit PlayerJoined(gameId, _msgSender(), idx);
     }
 
     function startGame(uint256 gameId, bytes[] calldata priceUpdate) external payable {
         Game storage g = games[gameId];
         require(g.state == MarketState.WaitingForPlayers, "Not waiting");
         require(g.playerCount >= 2, "Need 2+ players");
-        require(msg.sender == g.players[0].addr, "Only host");
+        require(_msgSender() == g.players[0].addr, "Only host");
         _startRound(gameId, priceUpdate);
     }
 
@@ -180,7 +181,7 @@ contract MarketBarrelGame is ZamaEthereumConfig {
         Game storage g = games[gameId];
         require(g.state == MarketState.Locking || g.state == MarketState.Bluffing, "Not locking");
         require(block.timestamp < g.roundEndTime, "Round closed");
-        uint8 idx = _playerIndex(gameId, msg.sender);
+        uint8 idx = _playerIndex(gameId, _msgSender());
         require(g.players[idx].alive && !g.players[idx].locked, "Cannot lock");
 
         euint8 dir = FHE.fromExternal(encDirection, inputProof);
@@ -188,19 +189,19 @@ contract MarketBarrelGame is ZamaEthereumConfig {
         euint64 cappedAmt = FHE.min(rawAmt, FHE.asEuint64(MAX_ROUND_BET));
 
         FHE.allowThis(dir);
-        FHE.allow(dir, msg.sender);
+        FHE.allow(dir, _msgSender());
         FHE.allowThis(cappedAmt);
-        FHE.allow(cappedAmt, msg.sender);
+        FHE.allow(cappedAmt, _msgSender());
 
         // Pull encrypted wager from player's fixed $CBLUFF budget
         FHE.allowTransient(cappedAmt, address(chips));
-        chips.confidentialTransferFrom(msg.sender, address(this), cappedAmt);
+        chips.confidentialTransferFrom(_msgSender(), address(this), cappedAmt);
 
-        _directions[gameId][g.round][msg.sender] = dir;
-        _wagers[gameId][g.round][msg.sender] = cappedAmt;
+        _directions[gameId][g.round][_msgSender()] = dir;
+        _wagers[gameId][g.round][_msgSender()] = cappedAmt;
         g.players[idx].locked = true;
 
-        emit PredictionLocked(gameId, g.round, msg.sender);
+        emit PredictionLocked(gameId, g.round, _msgSender());
 
         // Transition to Bluffing once all alive players have locked
         if (_allAliveLocked(g)) {
@@ -212,13 +213,13 @@ contract MarketBarrelGame is ZamaEthereumConfig {
         Game storage g = games[gameId];
         require(g.state == MarketState.Locking || g.state == MarketState.Bluffing, "Not bluffing");
         require(claimedDir <= 1, "Invalid dir");
-        uint8 idx = _playerIndex(gameId, msg.sender);
+        uint8 idx = _playerIndex(gameId, _msgSender());
         require(g.players[idx].alive && g.players[idx].locked, "Lock first");
 
         g.players[idx].hasClaimed = true;
         g.players[idx].publicClaim = claimedDir;
         g.state = MarketState.Bluffing;
-        emit ClaimMade(gameId, g.round, msg.sender, claimedDir);
+        emit ClaimMade(gameId, g.round, _msgSender(), claimedDir);
     }
 
     function callLiar(uint256 gameId, address accused) external {
@@ -226,16 +227,16 @@ contract MarketBarrelGame is ZamaEthereumConfig {
         require(g.state == MarketState.Bluffing, "Not bluffing");
         require(block.timestamp < g.roundEndTime, "Round closed");
         require(g.challenger == address(0), "Already challenged");
-        require(msg.sender != accused, "Cannot challenge self");
+        require(_msgSender() != accused, "Cannot challenge self");
 
-        uint8 accIdx = _playerIndex(gameId, msg.sender);
+        uint8 accIdx = _playerIndex(gameId, _msgSender());
         uint8 targetIdx = _playerIndex(gameId, accused);
         require(g.players[accIdx].alive && g.players[targetIdx].alive, "Not alive");
         require(g.players[targetIdx].hasClaimed, "No claim made");
 
-        g.challenger = msg.sender;
+        g.challenger = _msgSender();
         g.accused = accused;
-        emit LiarCalled(gameId, msg.sender, accused);
+        emit LiarCalled(gameId, _msgSender(), accused);
     }
 
     // ─── Settlement & KMS Resolution ──────────────────────────────────────
@@ -272,7 +273,7 @@ contract MarketBarrelGame is ZamaEthereumConfig {
     ) external {
         Game storage g = games[gameId];
         require(g.state == MarketState.Settling, "Not settling");
-        require(_isParticipant(gameId, msg.sender), "Not participant");
+        require(_isParticipant(gameId, _msgSender()), "Not participant");
 
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = g.pendingChallengeHandle;
@@ -312,44 +313,44 @@ contract MarketBarrelGame is ZamaEthereumConfig {
     function buyShield(uint256 gameId) external {
         Game storage g = games[gameId];
         require(g.state == MarketState.Locking || g.state == MarketState.Bluffing || g.state == MarketState.Spinning, "Wrong state");
-        uint8 idx = _playerIndex(gameId, msg.sender);
+        uint8 idx = _playerIndex(gameId, _msgSender());
         require(g.players[idx].alive && !g.players[idx].hasShield, "Cannot buy shield");
 
         euint64 cost = FHE.asEuint64(SHIELD_COST);
         FHE.allowTransient(cost, address(chips));
-        chips.confidentialTransferFrom(msg.sender, address(this), cost);
+        chips.confidentialTransferFrom(_msgSender(), address(this), cost);
         g.totalPot += SHIELD_COST;
         g.players[idx].hasShield = true;
-        emit ShieldBought(gameId, msg.sender);
+        emit ShieldBought(gameId, _msgSender());
     }
 
     function forceDoubleSpin(uint256 gameId) external {
         Game storage g = games[gameId];
         require(g.state == MarketState.Spinning, "Not spinning");
-        require(msg.sender != g.pendingSpinner && _isParticipant(gameId, msg.sender), "Invalid caller");
+        require(_msgSender() != g.pendingSpinner && _isParticipant(gameId, _msgSender()), "Invalid caller");
         require(!g.pendingIsDoubleSpin, "Already double spin");
 
         euint64 cost = FHE.asEuint64(DOUBLE_COST);
         FHE.allowTransient(cost, address(chips));
-        chips.confidentialTransferFrom(msg.sender, address(this), cost);
+        chips.confidentialTransferFrom(_msgSender(), address(this), cost);
         g.totalPot += DOUBLE_COST;
         g.pendingIsDoubleSpin = true;
         g.pendingSpinHandle = revolver.beginDoubleSpin(gameId, g.pendingSpinner);
-        emit DoubleSpinForced(gameId, msg.sender, g.pendingSpinner);
+        emit DoubleSpinForced(gameId, _msgSender(), g.pendingSpinner);
     }
 
     function bribeDealer(uint256 gameId, bytes[] calldata priceUpdate) external payable {
         Game storage g = games[gameId];
-        require(g.state == MarketState.Spinning && msg.sender == g.pendingSpinner, "Not spinner");
-        uint8 idx = _playerIndex(gameId, msg.sender);
+        require(g.state == MarketState.Spinning && _msgSender() == g.pendingSpinner, "Not spinner");
+        uint8 idx = _playerIndex(gameId, _msgSender());
         require(!g.players[idx].usedBribe, "Already bribed");
 
         euint64 cost = FHE.asEuint64(BRIBE_COST);
         FHE.allowTransient(cost, address(chips));
-        chips.confidentialTransferFrom(msg.sender, address(this), cost);
+        chips.confidentialTransferFrom(_msgSender(), address(this), cost);
         g.totalPot += BRIBE_COST;
         g.players[idx].usedBribe = true;
-        emit DealerBribed(gameId, msg.sender);
+        emit DealerBribed(gameId, _msgSender());
         _startRound(gameId, priceUpdate);
     }
 
@@ -361,7 +362,7 @@ contract MarketBarrelGame is ZamaEthereumConfig {
     ) external payable {
         Game storage g = games[gameId];
         require(g.state == MarketState.Spinning, "Not spinning");
-        require(_isParticipant(gameId, msg.sender), "Not participant");
+        require(_isParticipant(gameId, _msgSender()), "Not participant");
 
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = g.pendingSpinHandle;

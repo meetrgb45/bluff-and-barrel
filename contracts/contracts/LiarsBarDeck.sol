@@ -52,8 +52,9 @@ contract LiarsBarDeck is ZamaEthereumConfig {
     }
 
     /**
-     * @notice Start dealing: initialise the pool and deal player 0's hand.
-     *         Called by game._startRound(). Deals 5 cards (~75 FHE ops).
+     * @notice Start dealing: initialise the pool only (no player dealt yet).
+     *         Keeps startGame() lightweight (~250k gas) to prevent wallet gas-limit errors.
+     *         Alive players are dealt 1-by-1 via dealNextPlayer().
      */
     function initDeal(uint256 rid, address[4] calldata players) external onlyGame {
         Pool memory p = Pool(
@@ -62,16 +63,9 @@ contract LiarsBarDeck is ZamaEthereumConfig {
         FHE.allowThis(p.acesLeft); FHE.allowThis(p.kingsLeft);
         FHE.allowThis(p.queensLeft); FHE.allowThis(p.jokersLeft);
 
-        // Deal first alive player (skipping address(0) seats)
         uint8 idx = 0;
         while (idx < PLAYER_COUNT && players[idx] == address(0)) idx++;
-        if (idx < PLAYER_COUNT) {
-            p = _dealPlayer(rid, players[idx], p);
-            idx++;
-        }
-        while (idx < PLAYER_COUNT && players[idx] == address(0)) idx++;
 
-        // Persist state for subsequent dealNextPlayer calls
         _dealState[rid] = DealState({
             pool: p,
             players: players,

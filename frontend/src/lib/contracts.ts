@@ -20,6 +20,7 @@ export const CHAOS_DECK_ADDRESS   = (import.meta.env.VITE_CHAOS_DECK_ADDRESS   |
 export const USDC_ADDRESS         = (import.meta.env.VITE_USDC_ADDRESS         || '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238') as `0x${string}`;
 export const CBLUFF_ADDRESS       = (import.meta.env.VITE_CBLUFF_ADDRESS       || '0x0000000000000000000000000000000000000000') as `0x${string}`;
 export const MARKET_BARREL_ADDRESS= (import.meta.env.VITE_MARKET_BARREL_ADDRESS|| '0x0000000000000000000000000000000000000000') as `0x${string}`;
+export const FORWARDER_ADDRESS    = (import.meta.env.VITE_FORWARDER_ADDRESS    || '0x0000000000000000000000000000000000000000') as `0x${string}`;
 
 // ─── ABIs (from compiled artifacts) ──────────────────────────────────────────
 
@@ -32,6 +33,7 @@ import LiarsBarChaosGameArtifact from './abis/LiarsBarChaosGame.json';
 import LiarsBarChaosDeckArtifact from './abis/LiarsBarChaosDeck.json';
 import CBluffChipsArtifact       from './abis/CBluffChips.json';
 import MarketBarrelGameArtifact  from './abis/MarketBarrelGame.json';
+import BluffForwarderArtifact    from './abis/BluffForwarder.json';
 
 export const GAME_ABI        = LiarsBarGameArtifact      as typeof LiarsBarGameArtifact;
 export const DECK_ABI        = LiarsBarDeckArtifact      as typeof LiarsBarDeckArtifact;
@@ -42,6 +44,7 @@ export const CHAOS_GAME_ABI  = LiarsBarChaosGameArtifact as typeof LiarsBarChaos
 export const CHAOS_DECK_ABI  = LiarsBarChaosDeckArtifact as typeof LiarsBarChaosDeckArtifact;
 export const CBLUFF_ABI      = CBluffChipsArtifact       as typeof CBluffChipsArtifact;
 export const MARKET_BARREL_ABI = MarketBarrelGameArtifact as typeof MarketBarrelGameArtifact;
+export const FORWARDER_ABI   = BluffForwarderArtifact    as typeof BluffForwarderArtifact;
 
 export const USDC_ABI = [
   { type: 'function', name: 'approve',   inputs: [{ name: 'spender', type: 'address' }, { name: 'amount',   type: 'uint256' }], outputs: [{ type: 'bool'    }], stateMutability: 'nonpayable' },

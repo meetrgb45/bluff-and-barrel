@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {FHE} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {ERC2771Context} from "@openzeppelin/contracts/metatx/ERC2771Context.sol";
 import "./LiarsBarChaosDeck.sol";
 import "./LiarsBarRevolver.sol";
 
@@ -16,7 +17,7 @@ interface IERC20 {
  * @notice Chaos Mode: 3 cards per hand. Regular card caught: challenger shoots.
  *         Master card caught: accused shoots. Chaos card: everyone shoots simultaneously.
  */
-contract LiarsBarChaosGame is ZamaEthereumConfig {
+contract LiarsBarChaosGame is ZamaEthereumConfig, ERC2771Context {
     enum GameState { WaitingForPlayers, Dealing, PlayerTurn, Challenging, Targeting, MultiTargeting, Shooting, GameOver }
 
     struct Player { address addr; bool alive; uint8 characterId; }
@@ -72,7 +73,7 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
     IERC20 public usdc;
     address public treasury;
 
-    constructor(address _deck, address _revolver, address _usdc, address _treasury) {
+    constructor(address _deck, address _revolver, address _usdc, address _treasury, address _trustedForwarder) ERC2771Context(_trustedForwarder) {
         deck = LiarsBarChaosDeck(_deck);
         revolver = LiarsBarRevolver(_revolver);
         usdc = IERC20(_usdc);
@@ -83,28 +84,28 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         gameId = nextGameId++;
         Game storage g = games[gameId];
         g.state = GameState.WaitingForPlayers;
-        g.players[0] = Player(msg.sender, true, characterId);
+        g.players[0] = Player(_msgSender(), true, characterId);
         g.aliveCount = 1; g.stakeAmount = stakeAmount;
-        if (stakeAmount > 0) require(usdc.transferFrom(msg.sender, address(this), stakeAmount), "USDC failed");
-        revolver.initRevolver(gameId, msg.sender);
-        emit GameCreated(gameId, msg.sender); emit PlayerJoined(gameId, msg.sender, 0);
+        if (stakeAmount > 0) require(usdc.transferFrom(_msgSender(), address(this), stakeAmount), "USDC failed");
+        revolver.initRevolver(gameId, _msgSender());
+        emit GameCreated(gameId, _msgSender()); emit PlayerJoined(gameId, _msgSender(), 0);
     }
 
     function joinGame(uint256 gameId, uint8 characterId) external {
         Game storage g = games[gameId];
         require(g.state == GameState.WaitingForPlayers, "Not waiting");
         uint8 idx = _playerCount(g); require(idx < 4, "Full");
-        for (uint8 i = 0; i < idx; i++) require(g.players[i].addr != msg.sender, "Already joined");
-        g.players[idx] = Player(msg.sender, true, characterId); g.aliveCount++;
-        if (g.stakeAmount > 0) require(usdc.transferFrom(msg.sender, address(this), g.stakeAmount), "USDC failed");
-        revolver.initRevolver(gameId, msg.sender);
-        emit PlayerJoined(gameId, msg.sender, idx);
+        for (uint8 i = 0; i < idx; i++) require(g.players[i].addr != _msgSender(), "Already joined");
+        g.players[idx] = Player(_msgSender(), true, characterId); g.aliveCount++;
+        if (g.stakeAmount > 0) require(usdc.transferFrom(_msgSender(), address(this), g.stakeAmount), "USDC failed");
+        revolver.initRevolver(gameId, _msgSender());
+        emit PlayerJoined(gameId, _msgSender(), idx);
     }
 
     function startGame(uint256 gameId) external {
         Game storage g = games[gameId];
         require(g.state == GameState.WaitingForPlayers && _playerCount(g) >= 2, "Not ready");
-        require(msg.sender == g.players[0].addr, "Only host");
+        require(_msgSender() == g.players[0].addr, "Only host");
         g.playerCount = uint8(_playerCount(g));
         g.state = GameState.Dealing; emit GameStarted(gameId);
         _startRound(gameId);
@@ -112,17 +113,17 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
 
     function playCard(uint256 gameId, uint8 cardIndex) external {
         Game storage g = games[gameId];
-        require(g.state == GameState.PlayerTurn && msg.sender == g.players[g.currentTurnIndex].addr, "Not your turn");
-        deck.markCardsPlayed(gameId * 100 + g.round, msg.sender, cardIndex);
-        g.lastClaimant = msg.sender; g.lastPlayedIndex = cardIndex;
-        emit CardsPlayed(gameId, msg.sender, 1);
+        require(g.state == GameState.PlayerTurn && _msgSender() == g.players[g.currentTurnIndex].addr, "Not your turn");
+        deck.markCardsPlayed(gameId * 100 + g.round, _msgSender(), cardIndex);
+        g.lastClaimant = _msgSender(); g.lastPlayedIndex = cardIndex;
+        emit CardsPlayed(gameId, _msgSender(), 1);
         _advanceTurn(gameId);
     }
 
     function callLiar(uint256 gameId) external {
         Game storage g = games[gameId];
-        require(g.state == GameState.PlayerTurn && msg.sender == g.players[g.currentTurnIndex].addr, "Not your turn");
-        require(g.lastClaimant != address(0) && g.lastClaimant != msg.sender, "Nothing to challenge");
+        require(g.state == GameState.PlayerTurn && _msgSender() == g.players[g.currentTurnIndex].addr, "Not your turn");
+        require(g.lastClaimant != address(0) && g.lastClaimant != _msgSender(), "Nothing to challenge");
         g.state = GameState.Challenging; g.turnDeadline = block.timestamp + TURN_TIMEOUT;
 
         // Reveal card
@@ -133,7 +134,7 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         bytes32 ch = deck.verifyClaim(gameId * 100 + g.round, g.lastClaimant, g.lastPlayedIndex, g.targetCard);
         FHE.makePubliclyDecryptable(ebool.wrap(ch));
         g.pendingChallengeHandle = ch;
-        emit LiarCalled(gameId, msg.sender, g.lastClaimant);
+        emit LiarCalled(gameId, _msgSender(), g.lastClaimant);
     }
 
     /**
@@ -156,7 +157,7 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
     function publishChallengeResult(uint256 gameId, bool allValid, bytes calldata abiEncoded, bytes calldata proof) external {
         Game storage g = games[gameId];
         require(g.state == GameState.Challenging && g.cardRevealed, "Not ready");
-        require(_isParticipant(gameId, msg.sender), "Not participant");
+        require(_isParticipant(gameId, _msgSender()), "Not participant");
         bytes32[] memory h = new bytes32[](1); h[0] = g.pendingChallengeHandle;
         FHE.checkSignatures(h, abiEncoded, proof);
         bool verifiedAllValid = abi.decode(abiEncoded, (bool));
@@ -187,10 +188,10 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
 
     function chooseTarget(uint256 gameId, address target) external {
         Game storage g = games[gameId];
-        require(g.state == GameState.Targeting && msg.sender == g.shooter, "Not shooter");
-        require(_isAlivePlayer(gameId, target) && target != msg.sender, "Invalid target");
-        g.chosenTargets[msg.sender] = target;
-        emit TargetChosen(gameId, msg.sender, target);
+        require(g.state == GameState.Targeting && _msgSender() == g.shooter, "Not shooter");
+        require(_isAlivePlayer(gameId, target) && target != _msgSender(), "Invalid target");
+        g.chosenTargets[_msgSender()] = target;
+        emit TargetChosen(gameId, _msgSender(), target);
         g.state = GameState.Shooting;
         g.pendingSpinTarget = target;
         g.pendingSpinHandle = revolver.spinForTarget(gameId, target);
@@ -198,11 +199,11 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
 
     function chooseTargetMulti(uint256 gameId, address target) external {
         Game storage g = games[gameId];
-        require(g.state == GameState.MultiTargeting && _isMultiShooter(gameId, msg.sender), "Not shooter");
-        require(_isAlivePlayer(gameId, target) && target != msg.sender, "Invalid target");
-        require(g.chosenTargets[msg.sender] == address(0), "Already chosen");
-        g.chosenTargets[msg.sender] = target; g.targetsChosen++;
-        emit TargetChosen(gameId, msg.sender, target);
+        require(g.state == GameState.MultiTargeting && _isMultiShooter(gameId, _msgSender()), "Not shooter");
+        require(_isAlivePlayer(gameId, target) && target != _msgSender(), "Invalid target");
+        require(g.chosenTargets[_msgSender()] == address(0), "Already chosen");
+        g.chosenTargets[_msgSender()] = target; g.targetsChosen++;
+        emit TargetChosen(gameId, _msgSender(), target);
 
         if (g.targetsChosen >= g.multiShooters.length) {
             g.state = GameState.Shooting; g.shotsResolved = 0;
@@ -219,7 +220,7 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
     function publishSpinResult(uint256 gameId, bool fired, bytes calldata abiEncoded, bytes calldata proof) external {
         Game storage g = games[gameId];
         require(g.state == GameState.Shooting, "Not shooting");
-        require(_isParticipant(gameId, msg.sender), "Not participant");
+        require(_isParticipant(gameId, _msgSender()), "Not participant");
         bytes32[] memory h = new bytes32[](1); h[0] = g.pendingSpinHandle;
         FHE.checkSignatures(h, abiEncoded, proof);
         bool verifiedFired = abi.decode(abiEncoded, (bool));
@@ -263,7 +264,7 @@ contract LiarsBarChaosGame is ZamaEthereumConfig {
         Game storage g = games[gameId];
         require(g.state == GameState.Dealing, "Not dealing");
         bool ok = false;
-        for (uint8 i = 0; i < 4; i++) if (g.players[i].addr == msg.sender) { ok = true; break; }
+        for (uint8 i = 0; i < 4; i++) if (g.players[i].addr == _msgSender()) { ok = true; break; }
         require(ok, "Not participant");
         uint256 rid = gameId * 100 + g.round;
         bool done = deck.dealNextPlayer(rid);

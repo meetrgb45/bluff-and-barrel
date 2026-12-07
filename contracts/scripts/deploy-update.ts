@@ -11,7 +11,15 @@ async function main() {
   }
 
   const USDC = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
+  const PYTH_ORACLE = "0x521cdc02BFbdA8497f48E03C111A8a314F084319";
   const TREASURY = deployer.address;
+
+  // 0. BluffForwarder (ERC-2771 Trusted Forwarder for Guest / Gasless Mode)
+  const Forwarder = await ethers.getContractFactory("BluffForwarder");
+  const forwarder = await Forwarder.deploy();
+  await forwarder.waitForDeployment();
+  const forwarderAddr = await forwarder.getAddress();
+  console.log("BluffForwarder:", forwarderAddr);
 
   // 1. Shared Revolver
   const Revolver = await ethers.getContractFactory("LiarsBarRevolver");
@@ -22,7 +30,7 @@ async function main() {
 
   // 2. CBluffChips (ERC-7984)
   const Chips = await ethers.getContractFactory("CBluffChips");
-  const chips = await Chips.deploy();
+  const chips = await Chips.deploy(forwarderAddr);
   await chips.waitForDeployment();
   const chipsAddr = await chips.getAddress();
   console.log("CBluffChips:", chipsAddr);
@@ -35,7 +43,7 @@ async function main() {
   console.log("LiarsBarDeck:", deckAddr);
 
   const Game = await ethers.getContractFactory("LiarsBarGame");
-  const game = await Game.deploy(deckAddr, revolverAddr, USDC, TREASURY);
+  const game = await Game.deploy(deckAddr, revolverAddr, USDC, TREASURY, forwarderAddr);
   await game.waitForDeployment();
   const gameAddr = await game.getAddress();
   console.log("LiarsBarGame:", gameAddr);
@@ -53,7 +61,7 @@ async function main() {
   console.log("LiarsBarDevilDeck:", devilDeckAddr);
 
   const DevilGame = await ethers.getContractFactory("LiarsBarDevilGame");
-  const devilGame = await DevilGame.deploy(devilDeckAddr, revolverAddr, USDC, TREASURY);
+  const devilGame = await DevilGame.deploy(devilDeckAddr, revolverAddr, USDC, TREASURY, forwarderAddr);
   await devilGame.waitForDeployment();
   const devilGameAddr = await devilGame.getAddress();
   console.log("LiarsBarDevilGame:", devilGameAddr);
@@ -70,7 +78,7 @@ async function main() {
   console.log("LiarsBarChaosDeck:", chaosDeckAddr);
 
   const ChaosGame = await ethers.getContractFactory("LiarsBarChaosGame");
-  const chaosGame = await ChaosGame.deploy(chaosDeckAddr, revolverAddr, USDC, TREASURY);
+  const chaosGame = await ChaosGame.deploy(chaosDeckAddr, revolverAddr, USDC, TREASURY, forwarderAddr);
   await chaosGame.waitForDeployment();
   const chaosGameAddr = await chaosGame.getAddress();
   console.log("LiarsBarChaosGame:", chaosGameAddr);
@@ -86,15 +94,9 @@ async function main() {
   const btcMarketAddr = await btcMarket.getAddress();
   console.log("BtcMiniMarket:", btcMarketAddr);
 
-  // 7. Market & Barrel (1-Min Market Mode)
-  const Oracle = await ethers.getContractFactory("MockPriceOracle");
-  const oracle = await Oracle.deploy();
-  await oracle.waitForDeployment();
-  const oracleAddr = await oracle.getAddress();
-  console.log("MockPriceOracle:", oracleAddr);
-
+  // 7. Market & Barrel (1-Min Market Mode, reusing PythPriceOracle)
   const MarketBarrel = await ethers.getContractFactory("MarketBarrelGame");
-  const marketBarrel = await MarketBarrel.deploy(chipsAddr, revolverAddr, oracleAddr, TREASURY);
+  const marketBarrel = await MarketBarrel.deploy(chipsAddr, revolverAddr, PYTH_ORACLE, TREASURY, forwarderAddr);
   await marketBarrel.waitForDeployment();
   const marketBarrelAddr = await marketBarrel.getAddress();
   console.log("MarketBarrelGame:", marketBarrelAddr);
@@ -108,6 +110,7 @@ async function main() {
     chainId: 11155111,
     deployer: deployer.address,
     contracts: {
+      BluffForwarder: forwarderAddr,
       LiarsBarRevolver: revolverAddr,
       CBluffChips: chipsAddr,
       LiarsBarDeck: deckAddr,
@@ -117,7 +120,7 @@ async function main() {
       LiarsBarChaosDeck: chaosDeckAddr,
       LiarsBarChaosGame: chaosGameAddr,
       BtcMiniMarket: btcMarketAddr,
-      MockPriceOracle: oracleAddr,
+      PythPriceOracle: PYTH_ORACLE,
       MarketBarrelGame: marketBarrelAddr,
       USDC,
     },
@@ -130,6 +133,7 @@ async function main() {
   );
 
   console.log("\n=== ENV VARS ===");
+  console.log(`VITE_FORWARDER_ADDRESS=${forwarderAddr}`);
   console.log(`VITE_REVOLVER_ADDRESS=${revolverAddr}`);
   console.log(`VITE_CBLUFF_ADDRESS=${chipsAddr}`);
   console.log(`VITE_GAME_ADDRESS=${gameAddr}`);

@@ -32,6 +32,7 @@ describe("LiarsBar", function () {
       await revolver.getAddress(),
       ethers.ZeroAddress,
       ethers.ZeroAddress,
+      ethers.ZeroAddress,
     );
     await game.waitForDeployment();
 
@@ -51,7 +52,8 @@ describe("LiarsBar", function () {
     await game.connect(p3).joinGame(0, 0);
     await game.connect(p4).joinGame(0, 0);
     await game.connect(host).startGame(0);
-    // Complete HCU-split dealing for players 1, 2, 3
+    // Complete HCU-split dealing for all 4 players (0, 1, 2, 3)
+    await game.connect(host).dealNextPlayer(0);
     await game.connect(host).dealNextPlayer(0);
     await game.connect(host).dealNextPlayer(0);
     await game.connect(host).dealNextPlayer(0);

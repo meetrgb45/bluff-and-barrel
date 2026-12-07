@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
-import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
+import { usePublicClient } from 'wagmi';
 import { useDecryptPublicValues } from '@zama-fhe/react-sdk';
 import { GAME_ADDRESS, GAME_ABI, DEVIL_GAME_ADDRESS, DEVIL_GAME_ABI, CHAOS_GAME_ADDRESS, CHAOS_GAME_ABI } from '../lib/contracts';
 import { useGameStore } from '../stores/gameStore';
-import { gasFor } from '../lib/gas';
 import { wsNotify } from './useWebSocket';
+import { useActivePlayer } from './useActivePlayer';
 
 function getGameContract(mode: string) {
   if (mode === 'devil') return { address: DEVIL_GAME_ADDRESS, abi: DEVIL_GAME_ABI };
@@ -13,9 +13,8 @@ function getGameContract(mode: string) {
 }
 
 export function useChallenge() {
-  const { isConnected } = useAccount();
+  const { isReady, sendTx } = useActivePlayer();
   const publicClient = usePublicClient();
-  const { writeContractAsync } = useWriteContract();
   const gameId = useGameStore((s) => s.gameId);
   const gameMode = useGameStore((s) => s.gameMode);
   const setRevealedCards = useGameStore((s) => s.setRevealedCards);
@@ -26,7 +25,7 @@ export function useChallenge() {
   const decryptPublicValues = useDecryptPublicValues();
 
   const resolveChallenge = useCallback(async () => {
-    if (!publicClient || gameId === null || !isConnected || resolving) return;
+    if (!publicClient || gameId === null || !isReady || resolving) return;
 
     setResolving(true);
     const { address: contractAddr, abi } = getGameContract(gameMode);
@@ -45,13 +44,12 @@ export function useChallenge() {
             const revealRes = await decryptPublicValues.mutateAsync([revealHandle]);
             const cardValue = Number(revealRes.clearValues[revealHandle]);
             setRevealedCards([cardValue]);
-            const revealHash = await writeContractAsync({
+            await sendTx({
               address: contractAddr, abi,
               functionName: 'publishCardReveal',
               args: [BigInt(gameId), cardValue, revealRes.abiEncodedClearValues, revealRes.decryptionProof],
-              ...(await gasFor('publishCardReveal', publicClient)),
+              gameId,
             });
-            await publicClient.waitForTransactionReceipt({ hash: revealHash });
             wsNotify();
           }
         }
@@ -68,13 +66,12 @@ export function useChallenge() {
         const allValid = Boolean(results.clearValues[challengeHandle]);
 
         // Step 3: Submit proof on-chain
-        const challengeHash = await writeContractAsync({
+        await sendTx({
           address: contractAddr, abi,
           functionName: 'publishChallengeResult',
           args: [BigInt(gameId), allValid, results.abiEncodedClearValues, results.decryptionProof],
-          ...(await gasFor('publishChallengeResult', publicClient)),
+          gameId,
         });
-        await publicClient.waitForTransactionReceipt({ hash: challengeHash });
         wsNotify();
 
         // Step 4: Decrypt played cards client-side (Basic/Devil) — no on-chain tx, purely for display.
@@ -105,7 +102,7 @@ export function useChallenge() {
       }
     }
     setResolving(false);
-  }, [publicClient, gameId, gameMode, isConnected, resolving, decryptPublicValues, writeContractAsync, setRevealedCards]);
+  }, [publicClient, gameId, gameMode, isReady, resolving, decryptPublicValues, sendTx, setRevealedCards]);
 
   return { resolveChallenge, resolving };
 }
