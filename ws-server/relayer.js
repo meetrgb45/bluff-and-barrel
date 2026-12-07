@@ -45,7 +45,9 @@ export async function relayForwardRequest(request, forwarderOverride) {
   const valid = await forwarder.verify(reqTuple);
   if (!valid) throw new Error('Invalid or expired forwarder signature');
 
-  const tx = await forwarder.execute(reqTuple, { value: reqTuple.value });
+  // Ensure enough gasLimit so EIP-150 (63/64) leaves >= reqTuple.gas for the inner call
+  const gasLimit = reqTuple.gas + reqTuple.gas / 32n + 150_000n;
+  const tx = await forwarder.execute(reqTuple, { value: reqTuple.value, gasLimit });
   await tx.wait();
   return tx.hash;
 }

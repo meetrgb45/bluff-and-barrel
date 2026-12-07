@@ -57,8 +57,26 @@ export async function signAndRelayTx(params: {
   gas?: bigint;
   gameId?: number | bigint;
 }): Promise<`0x${string}`> {
-  const { publicClient, to, abi, functionName, args = [], value = 0n, gas = 5_000_000n, gameId } = params;
+  const { publicClient, to, abi, functionName, args = [], value = 0n, gameId } = params;
   const account = getOrCreateGuestAccount();
+
+  let gas = params.gas;
+  if (!gas) {
+    try {
+      const est = await publicClient.estimateContractGas({
+        account: account.address,
+        address: to,
+        abi,
+        functionName,
+        args,
+        value,
+      });
+      gas = (est * 150n) / 100n + 100_000n;
+      if (gas > 3_000_000n) gas = 3_000_000n;
+    } catch {
+      gas = 1_500_000n;
+    }
+  }
 
   const data = encodeFunctionData({ abi, functionName, args });
   const nonce = (await publicClient.readContract({

@@ -204,7 +204,7 @@ export default function MarketGameRoom() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '0.8rem', color: '#39361a', fontWeight: 600 }}>1-Minute Encrypted BTC Mode</span>
-            <button className="btn" style={{ fontSize: '0.75rem', padding: '0.3rem 0.7rem' }} onClick={() => navigate('/lobby')}>← Lobby</button>
+            <button className="btn" style={{ fontSize: '0.75rem', padding: '0.3rem 0.7rem' }} onClick={() => navigate('/')}>← Home</button>
           </div>
           <p style={{ fontSize: '0.75rem', color: '#39361a', margin: 0, lineHeight: 1.4 }}>
             60s live BTC/USD rounds. Lock encrypted UP/DOWN calls + $CBLUFF wagers, bluff opponents, and survive the revolver.
