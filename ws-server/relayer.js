@@ -15,6 +15,7 @@ const relayerKey =
   '';
 
 const relayer = relayerKey ? new ethers.Wallet(relayerKey, provider) : null;
+let relayQueue = Promise.resolve();
 
 export function getRelayerStatus() {
   return {
@@ -24,30 +25,37 @@ export function getRelayerStatus() {
   };
 }
 
-export async function relayForwardRequest(request, forwarderOverride) {
-  if (!relayer) throw new Error('Relayer not configured (set RELAYER_PRIVATE_KEY on ws-server)');
-  const fwdAddr = forwarderOverride || FORWARDER_ADDRESS;
-  if (!fwdAddr || fwdAddr === ethers.ZeroAddress) {
-    throw new Error('FORWARDER_ADDRESS not configured');
-  }
+export function relayForwardRequest(request, forwarderOverride) {
+  const run = async () => {
+    if (!relayer) throw new Error('Relayer not configured (set RELAYER_PRIVATE_KEY on ws-server)');
+    const fwdAddr = forwarderOverride || FORWARDER_ADDRESS;
+    if (!fwdAddr || fwdAddr === ethers.ZeroAddress) {
+      throw new Error('FORWARDER_ADDRESS not configured');
+    }
 
-  const forwarder = new ethers.Contract(fwdAddr, FORWARDER_ABI, relayer);
-  const reqTuple = {
-    from: request.from,
-    to: request.to,
-    value: BigInt(request.value || 0),
-    gas: BigInt(request.gas || 5_000_000),
-    deadline: Number(request.deadline),
-    data: request.data,
-    signature: request.signature,
+    const forwarder = new ethers.Contract(fwdAddr, FORWARDER_ABI, relayer);
+    const reqTuple = {
+      from: request.from,
+      to: request.to,
+      value: BigInt(request.value || 0),
+      gas: BigInt(request.gas || 1_500_000),
+      deadline: Number(request.deadline),
+      data: request.data,
+      signature: request.signature,
+    };
+
+    const valid = await forwarder.verify(reqTuple);
+    if (!valid) throw new Error('Invalid or expired forwarder signature');
+
+    // Ensure enough gasLimit so EIP-150 (63/64) leaves >= reqTuple.gas for the inner call
+    const gasLimit = reqTuple.gas + reqTuple.gas / 32n + 150_000n;
+    const tx = await forwarder.execute(reqTuple, { value: reqTuple.value, gasLimit });
+    await tx.wait();
+    return tx.hash;
   };
 
-  const valid = await forwarder.verify(reqTuple);
-  if (!valid) throw new Error('Invalid or expired forwarder signature');
-
-  // Ensure enough gasLimit so EIP-150 (63/64) leaves >= reqTuple.gas for the inner call
-  const gasLimit = reqTuple.gas + reqTuple.gas / 32n + 150_000n;
-  const tx = await forwarder.execute(reqTuple, { value: reqTuple.value, gasLimit });
-  await tx.wait();
-  return tx.hash;
+  // Serialize relayer txs to avoid nonce collisions under concurrent guest actions
+  const next = relayQueue.then(run, run);
+  relayQueue = next.catch(() => {});
+  return next;
 }
