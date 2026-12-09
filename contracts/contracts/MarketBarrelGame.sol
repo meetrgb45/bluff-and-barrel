@@ -69,6 +69,7 @@ contract MarketBarrelGame is ZamaEthereumConfig, ERC2771Context {
     uint64 public constant DOUBLE_COST = 250_000_000;   // 250 $CBLUFF
     uint64 public constant BRIBE_COST  = 500_000_000;   // 500 $CBLUFF
     uint256 public constant FEE_BPS = 500;
+    bytes32 public constant BTC_USD_FEED_ID = 0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43;
 
     IERC7984 public chips;
     LiarsBarRevolver public revolver;
@@ -77,6 +78,7 @@ contract MarketBarrelGame is ZamaEthereumConfig, ERC2771Context {
     address public owner;
 
     mapping(uint256 => Game) public games;
+    mapping(uint256 => bytes32) public gameFeedId;
     uint256 public nextGameId;
 
     // gameId => round => player => encrypted direction (0=BEAR, 1=BULL)
@@ -114,7 +116,17 @@ contract MarketBarrelGame is ZamaEthereumConfig, ERC2771Context {
     // ─── Lobby ────────────────────────────────────────────────────────────
 
     function createGame(uint8 characterId, uint256 entryStake) external returns (uint256 gameId) {
+        return _createGame(characterId, entryStake, BTC_USD_FEED_ID);
+    }
+
+    function createGameWithFeed(uint8 characterId, uint256 entryStake, bytes32 feedId) external returns (uint256 gameId) {
+        require(feedId != bytes32(0), "Invalid feed");
+        return _createGame(characterId, entryStake, feedId);
+    }
+
+    function _createGame(uint8 characterId, uint256 entryStake, bytes32 feedId) internal returns (uint256 gameId) {
         gameId = nextGameId++;
+        gameFeedId[gameId] = feedId;
         Game storage g = games[gameId];
         g.state = MarketState.WaitingForPlayers;
         g.players[0].addr = _msgSender();
@@ -133,6 +145,11 @@ contract MarketBarrelGame is ZamaEthereumConfig, ERC2771Context {
         revolver.initRevolver(gameId, _msgSender());
         emit GameCreated(gameId, _msgSender(), entryStake);
         emit PlayerJoined(gameId, _msgSender(), 0);
+    }
+
+    function getGameFeed(uint256 gameId) external view returns (bytes32) {
+        bytes32 f = gameFeedId[gameId];
+        return f == bytes32(0) ? BTC_USD_FEED_ID : f;
     }
 
     function joinGame(uint256 gameId, uint8 characterId) external {
@@ -250,7 +267,8 @@ contract MarketBarrelGame is ZamaEthereumConfig, ERC2771Context {
         require(g.state == MarketState.Locking || g.state == MarketState.Bluffing, "Cannot settle");
         require(block.timestamp >= g.roundEndTime, "Candle not closed");
 
-        int64 endPrice = oracle.getLatestBtcPrice{value: msg.value}(priceUpdate);
+        bytes32 feed = gameFeedId[gameId] == bytes32(0) ? BTC_USD_FEED_ID : gameFeedId[gameId];
+        int64 endPrice = oracle.getLatestPrice{value: msg.value}(feed, priceUpdate);
         g.endPrice = endPrice;
         g.actualDir = endPrice > g.startPrice ? 1 : (endPrice < g.startPrice ? 0 : 2);
         emit MarketSettled(gameId, g.round, endPrice, g.actualDir);
@@ -261,8 +279,8 @@ contract MarketBarrelGame is ZamaEthereumConfig, ERC2771Context {
             FHE.makePubliclyDecryptable(accusedDir);
             g.pendingChallengeHandle = FHE.toBytes32(accusedDir);
         } else {
-            // No challenge: accused-less round -> move straight to next round
-            _startRound(gameId, priceUpdate);
+            // No challenge: accused-less round -> move straight to next round reusing endPrice
+            _startRoundWithPrice(gameId, endPrice);
         }
     }
 
@@ -394,11 +412,17 @@ contract MarketBarrelGame is ZamaEthereumConfig, ERC2771Context {
     // ─── Internal ─────────────────────────────────────────────────────────
 
     function _startRound(uint256 gameId, bytes[] calldata priceUpdate) internal {
+        bytes32 feed = gameFeedId[gameId] == bytes32(0) ? BTC_USD_FEED_ID : gameFeedId[gameId];
+        int64 price = oracle.getLatestPrice{value: msg.value}(feed, priceUpdate);
+        _startRoundWithPrice(gameId, price);
+    }
+
+    function _startRoundWithPrice(uint256 gameId, int64 startPrice) internal {
         Game storage g = games[gameId];
         g.round++;
         g.roundStartTime = block.timestamp;
         g.roundEndTime = block.timestamp + ROUND_DURATION;
-        g.startPrice = oracle.getLatestBtcPrice{value: msg.value}(priceUpdate);
+        g.startPrice = startPrice;
         g.endPrice = 0;
         g.actualDir = 0;
         g.challenger = address(0);

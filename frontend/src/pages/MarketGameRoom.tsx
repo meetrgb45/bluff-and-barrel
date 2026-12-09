@@ -3,8 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { usePublicClient } from 'wagmi';
 import { useZamaSDK, useDecryptPublicValues } from '@zama-fhe/react-sdk';
 import { MARKET_BARREL_ADDRESS, MARKET_BARREL_ABI } from '../lib/contracts';
-import { fetchBtcPrice } from '../lib/btcMarket';
-import { getPythPriceUpdate } from '../lib/pyth';
+import { MARKET_FEEDS, getMarketByFeedId, fetchMarketPrice, getPythPriceUpdate, type MarketFeed } from '../lib/pyth';
 import { CHARACTERS } from '../lib/characters';
 import { shortenAddress } from '../lib/cardUtils';
 import { useCBluffChips } from '../hooks/useCBluffChips';
@@ -29,8 +28,8 @@ interface MarketPlayer {
   publicClaim: number;
 }
 
-function LiveSparkline({ prices, startPrice }: { prices: number[]; startPrice: number | null }) {
-  if (prices.length < 2) return <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8b7b5a', fontSize: '0.75rem' }}>Connecting live BTC/USD feed...</div>;
+function LiveSparkline({ prices, startPrice, symbol }: { prices: number[]; startPrice: number | null; symbol: string }) {
+  if (prices.length < 2) return <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8b7b5a', fontSize: '0.75rem' }}>Connecting live {symbol} feed...</div>;
   const all = startPrice ? [...prices, startPrice] : prices;
   const min = Math.min(...all);
   const max = Math.max(...all);
@@ -79,14 +78,18 @@ export default function MarketGameRoom() {
 
   const [joinInput, setJoinInput] = useState('');
   const [entryStakeInput, setEntryStakeInput] = useState('100');
+  const [selectedFeed, setSelectedFeed] = useState<MarketFeed>(MARKET_FEEDS[0]);
+  const [gameFeed, setGameFeed] = useState<MarketFeed>(MARKET_FEEDS[0]);
   const [wagerPct, setWagerPct] = useState<number>(25); // 10, 25, 50, 100 (% of 250 MAX_ROUND_BET)
   const [selectedDir, setSelectedDir] = useState<0 | 1>(1);
   const [loading, setLoading] = useState('');
   const [error, setError] = useState('');
 
-  const [btcPrice, setBtcPrice] = useState<number | null>(null);
+  const [marketPrice, setMarketPrice] = useState<number | null>(null);
   const [priceHistory, setPriceHistory] = useState<number[]>([]);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+
+  const activeMarket = id ? gameFeed : selectedFeed;
 
   // Chain state
   const [stateIdx, setStateIdx] = useState(0);
@@ -99,30 +102,42 @@ export default function MarketGameRoom() {
   const [winner, setWinner] = useState(ZERO_ADDR);
   const [players, setPlayers] = useState<MarketPlayer[]>([]);
 
-  // Live BTC feed + 1s timer
+  // Live Market feed + 1s timer
   useEffect(() => {
+    setPriceHistory([]);
+    setMarketPrice(null);
     const tick = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
     const pollPrice = async () => {
-      const p = await fetchBtcPrice();
+      const p = await fetchMarketPrice(activeMarket.binanceSymbol);
       if (p) {
-        setBtcPrice(p);
+        setMarketPrice(p);
         setPriceHistory((h) => [...h.slice(-59), p]);
       }
     };
     pollPrice();
     const pTimer = setInterval(pollPrice, 3000);
     return () => { clearInterval(tick); clearInterval(pTimer); };
-  }, []);
+  }, [activeMarket.binanceSymbol]);
 
   const pollChain = useCallback(async () => {
     if (!id || !publicClient || !isContractDeployed) return;
     try {
-      const summary = await publicClient.readContract({
-        address: MARKET_BARREL_ADDRESS,
-        abi: MARKET_BARREL_ABI,
-        functionName: 'getGameSummary',
-        args: [BigInt(id)],
-      }) as any[];
+      const [summary, feedHex] = await Promise.all([
+        publicClient.readContract({
+          address: MARKET_BARREL_ADDRESS,
+          abi: MARKET_BARREL_ABI,
+          functionName: 'getGameSummary',
+          args: [BigInt(id)],
+        }),
+        publicClient.readContract({
+          address: MARKET_BARREL_ADDRESS,
+          abi: MARKET_BARREL_ABI,
+          functionName: 'getGameFeed',
+          args: [BigInt(id)],
+        }).catch(() => MARKET_FEEDS[0].feedId),
+      ]) as [any[], string];
+
+      setGameFeed(getMarketByFeedId(feedHex));
 
       const pCount = Number(summary[2]);
       setStateIdx(Number(summary[0]));
@@ -203,11 +218,11 @@ export default function MarketGameRoom() {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.8rem', color: '#39361a', fontWeight: 600 }}>1-Minute Encrypted BTC Mode</span>
+            <span style={{ fontSize: '0.8rem', color: '#39361a', fontWeight: 600 }}>1-Minute Encrypted {selectedFeed.label} Mode</span>
             <button className="btn" style={{ fontSize: '0.75rem', padding: '0.3rem 0.7rem' }} onClick={() => navigate('/')}>← Home</button>
           </div>
           <p style={{ fontSize: '0.75rem', color: '#39361a', margin: 0, lineHeight: 1.4 }}>
-            60s live BTC/USD rounds. Lock encrypted UP/DOWN calls + $CBLUFF wagers, bluff opponents, and survive the revolver.
+            60s live {selectedFeed.symbol} rounds. Lock encrypted UP/DOWN calls + $CBLUFF wagers, bluff opponents, and survive the revolver.
           </p>
 
           {!isContractDeployed && (
@@ -244,6 +259,22 @@ export default function MarketGameRoom() {
           )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <span style={{ fontSize: '0.75rem', color: '#39361a', whiteSpace: 'nowrap' }}>Market</span>
+            <div style={{ display: 'flex', gap: '0.35rem', flex: 1 }}>
+              {MARKET_FEEDS.map((m) => (
+                <button
+                  key={m.key}
+                  onClick={() => setSelectedFeed(m)}
+                  className={`btn ${selectedFeed.key === m.key ? 'green' : ''}`}
+                  style={{ flex: 1, fontSize: '0.75rem', padding: '0.4rem 0', opacity: selectedFeed.key === m.key ? 1 : 0.65 }}
+                >
+                  {m.symbol}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span style={{ fontSize: '0.75rem', color: '#39361a', whiteSpace: 'nowrap' }}>Entry ($CBLUFF)</span>
             <input value={entryStakeInput} onChange={(e) => setEntryStakeInput(e.target.value)}
               style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff', fontSize: '0.9rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset' }} />
@@ -253,7 +284,7 @@ export default function MarketGameRoom() {
             const stake = BigInt(Math.floor((parseFloat(entryStakeInput) || 0) * 1e6));
             const hash = await sendTx({
               address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-              functionName: 'createGame', args: [myCharacter, stake],
+              functionName: 'createGameWithFeed', args: [myCharacter, stake, selectedFeed.feedId],
             });
             const rec = await publicClient!.waitForTransactionReceipt({ hash });
             const log = rec.logs.find(l => l.address.toLowerCase() === MARKET_BARREL_ADDRESS.toLowerCase() && l.topics.length >= 2);
@@ -305,7 +336,7 @@ export default function MarketGameRoom() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <span style={{ fontSize: '0.85rem', color: '#dfd5b4', fontFamily: 'monospace' }}>
-            BTC {btcPrice ? `$${btcPrice.toLocaleString()}` : '...'}
+            {activeMarket.label} {marketPrice ? `$${marketPrice.toLocaleString()}` : '...'}
           </span>
           {roundEndTime > 0 && (
             <span style={{ fontSize: '0.85rem', fontWeight: 700, color: secsLeft <= 10 ? '#e94560' : '#22c55e' }}>
@@ -363,7 +394,7 @@ export default function MarketGameRoom() {
             <span>Start: {startPrice ? `$${startPrice.toLocaleString()}` : 'Waiting'}</span>
             <span>{challenger !== ZERO_ADDR ? `🔥 Challenge: ${shortenAddress(challenger)} vs ${shortenAddress(accused)}` : '1-Min Live Candle'}</span>
           </div>
-          <LiveSparkline prices={priceHistory} startPrice={startPrice} />
+          <LiveSparkline prices={priceHistory} startPrice={startPrice} symbol={activeMarket.symbol} />
         </div>
 
         {stateName === 'WaitingForPlayers' && (
@@ -371,7 +402,7 @@ export default function MarketGameRoom() {
             <p style={{ color: '#c9a84c', fontSize: '0.9rem' }}>Waiting for players ({players.length}/4)...</p>
             {isHost && players.length >= 2 && (
               <button className="btn green" disabled={!!loading} onClick={() => runTx('Starting...', async () => {
-                const { updateData, fee } = await getPythPriceUpdate(publicClient!);
+                const { updateData, fee } = await getPythPriceUpdate(publicClient!, activeMarket.feedId);
                 return sendTx({
                   address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
                   functionName: 'startGame', args: [BigInt(id), updateData], value: fee, gameId: Number(id),
@@ -383,7 +414,7 @@ export default function MarketGameRoom() {
 
         {(stateName === 'Locking' || stateName === 'Bluffing') && secsLeft === 0 && (
           <button className="btn green" disabled={!!loading} onClick={() => runTx('Settling candle...', async () => {
-            const { updateData, fee } = await getPythPriceUpdate(publicClient!);
+            const { updateData, fee } = await getPythPriceUpdate(publicClient!, activeMarket.feedId);
             return sendTx({
               address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
               functionName: 'settleMarketRound', args: [BigInt(id), updateData], value: fee, gameId: Number(id),
