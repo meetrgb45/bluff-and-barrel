@@ -3,96 +3,80 @@ import { useNavigate } from 'react-router-dom';
 
 const phases = [
   {
-    date: 'July 2026',
-    title: 'Basic Mode',
+    date: 'Live Now',
+    title: 'Bluff & Barrel Modes',
     status: 'live',
     img: '/card-barrel.png',
-    desc: 'The flagship bluffing game on Ethereum Sepolia. 4 players, FHE-encrypted hands, Russian Roulette revolver. Jokers are wild. Last player standing wins the USDC pot.',
-    items: ['5 cards per player', 'USDC stakes', 'FHE-encrypted hands', '8 characters', 'Ethereum Sepolia'],
-    cards: ['ace1', 'king1', 'queen1'],
-  },
-  {
-    date: 'July 2026',
-    title: 'Devil Mode',
-    status: 'live',
-    img: '/card-barrel.png',
-    desc: 'One Devil card hides among 20. Play it alone and force every other player to face the barrel simultaneously. The most explosive reveal in the game.',
-    items: ['Devil retribution mechanic', 'Multi-spin resolution', 'Double-spin ability', 'Same FHE stack'],
-    cards: ['king1', 'devil1', 'joker1'],
-  },
-  {
-    date: 'August 2026',
-    title: 'Chaos Mode',
-    status: 'in-progress',
-    img: '/card-barrel.png',
-    desc: '3 cards each. Winners don\'t spin — they shoot. The Master card flips the blame. The Chaos card triggers a simultaneous all-player firefight.',
-    items: ['3-card hands', 'Target selection mechanic', 'Master + Chaos specials', 'Multi-target resolution'],
-    cards: ['master1', 'chaos1', 'queen1'],
-  },
-  {
-    date: 'October 2026',
-    title: 'BTC Mini-Market',
-    status: 'next',
-    img: '/btc-market.png',
-    desc: 'During the FHE dealing window, players secretly bet UP or DOWN on 1-minute BTC price. Correct call earns a Shield — survive one revolver pull you\'d otherwise lose.',
-    items: ['Encrypted BTC prediction', 'Shield mechanic', 'Chainlink price feed', 'Zama fhEVM powered'],
-    cards: ['ace1', 'king1', 'back1'],
-  },
-  {
-    date: 'Devcon Mumbai, November 2026',
-    title: 'Tournament Mode',
-    status: 'upcoming',
-    img: '/tournament.png',
-    desc: 'Tournament during Devcon Mumbai. 64 players. Bracket elimination. Live spectator mode. ELO rankings persist on-chain. Real prize pool from entry fees, not inflation.',
-    items: ['64-player bracket', 'Live spectator mode', 'On-chain ELO', 'Entry fee prize pool'],
+    desc: 'Basic, Devil, and Chaos card bluffing modes on Ethereum Sepolia. FHE-encrypted hands, Russian Roulette elimination, 0-ETH Guest Mode, Bot Opponents, and USDC / $CBLUFF stakes.',
+    items: ['Basic, Devil & Chaos', 'FHE-encrypted hands', '0-ETH Guest Mode', 'Bot opponents', 'USDC & $CBLUFF'],
     cards: ['ace1', 'devil1', 'chaos1'],
   },
   {
-    date: 'Q1 2027',
-    title: 'Dice and Barrel',
-    status: 'upcoming',
-    img: '/dice-barrel.png',
-    desc: 'Hidden dice, public bids. Bluff about what the table holds. Get caught in a lie? Face the barrel. A game of probability, deception, and encrypted odds.',
-    items: ['5 hidden dice each', 'Bid or call LIAR', 'All-or-nothing reveal', 'FHE-encrypted rolls'],
-    cards: ['back1', 'joker1', 'ace1'],
+    date: 'Live Now',
+    title: 'Market & Barrel',
+    status: 'live',
+    img: '/btc-market.png',
+    desc: '60-second live BTC/USD prediction rounds paired with Russian Roulette. Lock encrypted UP/DOWN calls + $CBLUFF wagers, buy Shields or Bribe the Dealer, and settle via Pyth Pull Oracle.',
+    items: ['1-min BTC/USD rounds', '$CBLUFF (ERC-7984)', 'Shields & Bribes', 'Pyth Pull Oracle'],
+    cards: ['ace1', 'king1', 'back1'],
   },
   {
-    date: 'Q1 2027',
-    title: 'Slot and Barrel',
-    status: 'upcoming',
+    date: 'Up Next',
+    title: 'Slot & Barrel',
+    status: 'next',
     img: '/slot-barrel.png',
-    desc: 'Encrypted slot machines. Claim your symbol count. Skulls trigger the Death Spin. The most chaotic mode yet — three hidden reels, infinite deception.',
-    items: ['3 hidden symbols', 'Death Spin mechanic', 'Symbol bluffing', 'Double chamber risk'],
+    desc: '3 FHE-encrypted slot reels per player. Claim your symbol count — 777 is wild, and Skulls trigger a high-stakes 2-chamber Death Spin.',
+    items: ['3 encrypted reels', '777 wilds', 'Skull Death Spin', 'Symbol bluffing'],
     cards: ['back1', 'king1', 'queen1'],
   },
   {
-    date: 'Q1 2027',
-    title: 'Bring Your Character NFTs',
+    date: 'On Hold',
+    title: 'Dice & Barrel',
+    status: 'paused',
+    img: '/dice-barrel.png',
+    desc: 'Paused for now — many on-chain dice games already exist, so we are skipping the standard format and will relaunch later with a unique FHE bluffing twist.',
+    items: ['Paused / Skipped', 'Future FHE twist', '5 hidden dice', 'All-or-nothing reveal'],
+    cards: ['back1', 'joker1', 'ace1'],
+  },
+  {
+    date: 'Mainnet Phase',
+    title: '$CBLUFF Coin Mainnet Launch',
+    status: 'upcoming',
+    img: '/token.png',
+    desc: 'Full mainnet launch of $CBLUFF — FHE-shielded confidential ERC-7984 balances where nobody sees your stack, with play-to-earn rewards and universal table stakes.',
+    items: ['Mainnet launch', 'Shielded ERC-7984', 'Play-to-earn', 'Table stakes'],
+    cards: ['joker1', 'king1', 'ace1'],
+  },
+  {
+    date: 'Mainnet Phase',
+    title: 'Character NFTs',
     status: 'upcoming',
     img: '/nft-characters.png',
-    desc: 'Your mask. Your identity. Mint exclusive characters with unique death animations, voice lines, and reduced platform fees at premium tables.',
-    items: ['20+ unique characters', 'Reduced platform fees', 'Exclusive tables', 'ERC-721 on Ethereum'],
+    desc: 'Your mask, your identity. Mint collectible ERC-721 characters with custom table flair, unique animations, and reduced fees at premium tables.',
+    items: ['ERC-721 characters', 'Custom animations', 'Reduced platform fees', 'Exclusive tables'],
     cards: ['back1', 'ace1', 'queen1'],
   },
   {
-    date: 'Q1 2027',
-    title: '$BLUFF Token',
+    date: 'Future',
+    title: '16-Player Online Tournaments',
     status: 'upcoming',
-    img: '/token.png',
-    desc: 'FHE-shielded balances — nobody sees your stack. Earn by playing, stake for governance, use as alternative stakes at any table.',
-    items: ['Shielded ERC-20 balance', 'Play-to-earn', 'Governance votes', 'Alternative stakes'],
-    cards: ['joker1', 'king1', 'ace1'],
+    img: '/tournament.png',
+    desc: 'Competitive 16-player multi-table bracket tournaments online. Survive each round to reach the final table, with live spectator mode and entry-fee prize pools.',
+    items: ['16-player bracket', 'Multi-table elimination', 'Live spectator mode', 'Prize pools'],
+    cards: ['ace1', 'devil1', 'chaos1'],
   },
 ];
 
 const statusColor = {
   live: '#22c55e',
   next: '#c9a84c',
+  paused: '#8b7b5a',
   upcoming: '#5a4a3a',
 };
 const statusLabel = {
   live: 'LIVE',
   next: 'NEXT',
+  paused: 'PAUSED',
   upcoming: 'PLANNED',
 };
 
@@ -136,8 +120,8 @@ export default function Roadmap() {
                         opacity: phase.status === 'live' ? 0.7 : 0.35,
                       }} />
                       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 30%, #1a110d 100%)' }} />
-                      {/* Cards overlaid only for Basic/Devil/Chaos card modes */}
-                      {['Basic Mode', 'Devil Mode', 'Chaos Mode'].includes(phase.title) && (
+                      {/* Cards overlaid for Bluff & Barrel card modes */}
+                      {phase.title === 'Bluff & Barrel Modes' && (
                         <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, display: 'flex', justifyContent: 'center', paddingBottom: '0.5rem' }}>
                           {phase.cards.map((c, j) => (
                             <div key={j} className="playing-card" style={{
