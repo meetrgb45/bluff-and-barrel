@@ -1,6 +1,7 @@
 import { WagmiProvider, useSwitchChain, useAccount } from 'wagmi';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { Analytics } from '@vercel/analytics/react';
 import { ZamaProvider } from '@zama-fhe/react-sdk';
 import { web } from '@zama-fhe/sdk/web';
 import { createConfig as createZamaConfig } from '@zama-fhe/react-sdk/wagmi';
@@ -102,6 +103,7 @@ export default function App() {
               </Routes>
             </NetworkGuard>
           </BrowserRouter>
+          <Analytics />
         </ZamaProvider>
       </QueryClientProvider>
     </WagmiProvider>
