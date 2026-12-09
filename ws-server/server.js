@@ -2,6 +2,7 @@ import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
 import { getBotStatus, fillBotsForGame } from './bots.js';
 import { getRelayerStatus, relayForwardRequest } from './relayer.js';
+import { getLeaderboard, syncLeaderboard, syncLeaderboardGame, warmLeaderboard } from './leaderboard.js';
 
 const PORT = process.env.PORT || 8080;
 
@@ -68,11 +69,35 @@ const server = createServer((req, res) => {
         res.end(JSON.stringify({ ok: false, error: e?.message || 'Bot fill failed' }));
       }
     });
+  } else if (req.url?.startsWith('/leaderboard') && req.method === 'GET') {
+    const parsed = new URL(req.url, 'http://localhost');
+    const mode = parsed.searchParams.get('mode') || 'all';
+    syncLeaderboard(false).then(() => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(getLeaderboard(mode)));
+    });
+  } else if (req.url === '/leaderboard/sync' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', async () => {
+      try {
+        const { mode, gameId } = JSON.parse(body || '{}');
+        if (!mode || gameId === undefined) throw new Error('Missing mode or gameId');
+        const indexed = await syncLeaderboardGame(mode, gameId);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, indexed }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: e?.message || 'Leaderboard sync failed' }));
+      }
+    });
   } else {
     res.writeHead(404);
     res.end();
   }
 });
+
+warmLeaderboard();
 
 const wss = new WebSocketServer({ server });
 

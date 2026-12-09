@@ -208,6 +208,7 @@ export default function Landing() {
             <a href="https://twitter.com/bluffandbarrel" target="_blank" rel="noreferrer" style={{ fontSize: '0.75rem', color: '#8b7b5a', textDecoration: 'none', letterSpacing: '0.1em' }}>TWITTER</a>
             <a href="https://github.com/meetrgb45/bluff-and-barrel" target="_blank" rel="noreferrer" style={{ fontSize: '0.75rem', color: '#8b7b5a', textDecoration: 'none', letterSpacing: '0.1em' }}>GITHUB</a>
             <a href="/btc-market" style={{ fontSize: '0.75rem', color: '#8b7b5a', textDecoration: 'none', letterSpacing: '0.1em' }}>BTC MARKET</a>
+            <a href="/leaderboard" style={{ fontSize: '0.75rem', color: '#c9a84c', textDecoration: 'none', letterSpacing: '0.1em' }}>LEADERBOARD</a>
             <a href="/roadmap" style={{ fontSize: '0.75rem', color: '#c9a84c', textDecoration: 'none', letterSpacing: '0.1em' }}>ROADMAP</a>
           </div>
         </footer>

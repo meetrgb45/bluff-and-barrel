@@ -12,6 +12,7 @@ import Landing from './pages/Landing';
 import Lobby from './pages/Lobby';
 import GameRoom from './pages/GameRoom';
 import Roadmap from './pages/Roadmap';
+import Leaderboard from './pages/Leaderboard';
 import BtcMarket from './pages/BtcMarket';
 import MarketGameRoom from './pages/MarketGameRoom';
 
@@ -96,6 +97,7 @@ export default function App() {
                 <Route path="/" element={<Landing />} />
                 <Route path="/lobby" element={<Lobby />} />
                 <Route path="/roadmap" element={<Roadmap />} />
+                <Route path="/leaderboard" element={<Leaderboard />} />
                 <Route path="/btc-market" element={<BtcMarket />} />
                 <Route path="/market" element={<MarketGameRoom />} />
                 <Route path="/market/:id" element={<MarketGameRoom />} />
