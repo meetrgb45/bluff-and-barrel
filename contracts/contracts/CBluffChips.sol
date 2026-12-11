@@ -40,6 +40,13 @@ contract CBluffChips is ERC7984, ZamaEthereumConfig, Ownable, ERC2771Context {
     }
 
     /**
+     * @notice Override ERC7984.setOperator so ERC-2771 meta-txs authorize `_msgSender()` instead of the forwarder.
+     */
+    function setOperator(address operator, uint48 until) public override {
+        _setOperator(_msgSender(), operator, until);
+    }
+
+    /**
      * @notice Free faucet: mints 1,000 confidential $CBLUFF to caller once per hour.
      */
     function claim() external {
