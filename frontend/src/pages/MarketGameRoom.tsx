@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { usePublicClient } from 'wagmi';
 import { useZamaSDK, useDecryptPublicValues } from '@zama-fhe/react-sdk';
@@ -11,6 +11,7 @@ import { useGameStore } from '../stores/gameStore';
 import { useActivePlayer } from '../hooks/useActivePlayer';
 import { formatTxError } from '../lib/gas';
 import { getGuestZamaSDK } from '../lib/guestWallet';
+import { useWebSocket, wsNotify, wsThinking } from '../hooks/useWebSocket';
 
 const MARKET_STATES = ['WaitingForPlayers', 'Locking', 'Bluffing', 'Settling', 'Spinning', 'GameOver'] as const;
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
@@ -88,6 +89,8 @@ export default function MarketGameRoom() {
   const [marketPrice, setMarketPrice] = useState<number | null>(null);
   const [priceHistory, setPriceHistory] = useState<number[]>([]);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [thinkingMap, setThinkingMap] = useState<Record<string, string>>({});
+  const lastWsPriceAtRef = useRef(0);
 
   const activeMarket = id ? gameFeed : selectedFeed;
 
@@ -102,12 +105,15 @@ export default function MarketGameRoom() {
   const [winner, setWinner] = useState(ZERO_ADDR);
   const [players, setPlayers] = useState<MarketPlayer[]>([]);
 
-  // Live Market feed + 1s timer
+  // Live Market feed (shared WS feed primary, Binance fallback) + 1s timer
   useEffect(() => {
     setPriceHistory([]);
     setMarketPrice(null);
+    lastWsPriceAtRef.current = 0;
     const tick = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
     const pollPrice = async () => {
+      // Skip direct Binance poll when shared WS price feed is fresh (< 5s)
+      if (Date.now() - lastWsPriceAtRef.current < 5000) return;
       const p = await fetchMarketPrice(activeMarket.binanceSymbol);
       if (p) {
         setMarketPrice(p);
@@ -176,20 +182,44 @@ export default function MarketGameRoom() {
 
   useEffect(() => {
     pollChain();
-    const t = setInterval(pollChain, 2000);
+    const t = setInterval(pollChain, 4000);
     return () => clearInterval(t);
   }, [pollChain]);
+
+  useWebSocket(id ? `market:${id}` : null, {
+    onStateChanged: pollChain,
+    onPrices: (prices) => {
+      const p = prices[activeMarket.binanceSymbol];
+      if (p) {
+        lastWsPriceAtRef.current = Date.now();
+        setMarketPrice(p);
+        setPriceHistory((h) => [...h.slice(-59), p]);
+      }
+    },
+    onThinking: (addr, action) => {
+      setThinkingMap((prev) => {
+        const next = { ...prev };
+        if (action) next[addr] = action;
+        else delete next[addr];
+        return next;
+      });
+    },
+  });
 
   const runTx = async (label: string, fn: () => Promise<`0x${string}`>) => {
     setError('');
     setLoading(label);
+    wsThinking(address, label);
     try {
       await fn();
+      wsNotify();
       await pollChain();
     } catch (e: any) {
       setError(formatTxError(e));
+    } finally {
+      wsThinking(address, '');
+      setLoading('');
     }
-    setLoading('');
   };
 
   // ── Lobby view when no :id ──────────────────────────────────────────────────
@@ -364,6 +394,11 @@ export default function MarketGameRoom() {
                 <span className="player-name" style={{ fontSize: '0.7rem' }}>{char.name}</span>
               </div>
               <span style={{ fontSize: '0.65rem', color: '#8b7b5a', fontFamily: 'monospace' }}>{shortenAddress(p.addr)}</span>
+              {thinkingMap[p.addr.toLowerCase()] && (
+                <span style={{ fontSize: '0.62rem', color: '#c9a84c', fontStyle: 'italic' }}>
+                  {thinkingMap[p.addr.toLowerCase()]}
+                </span>
+              )}
               <div style={{ display: 'flex', gap: '0.35rem', fontSize: '0.7rem', color: '#dfd5b4' }}>
                 <span>{p.locked ? 'Locked' : 'Waiting'}</span>
                 {p.hasShield && <span style={{ color: '#c9a84c' }}>[Shield]</span>}

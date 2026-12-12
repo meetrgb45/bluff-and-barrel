@@ -99,6 +99,31 @@ const server = createServer((req, res) => {
 
 warmLeaderboard();
 
+// Shared live price feed for Market & Barrel (polled only when WS clients are connected)
+let latestPrices = {};
+async function pollAndBroadcastPrices() {
+  if (wss.clients.size === 0) return;
+  try {
+    const res = await fetch(
+      'https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22LINKUSDT%22%5D'
+    );
+    if (!res.ok) return;
+    const arr = await res.json();
+    const next = {};
+    for (const item of arr) {
+      const p = parseFloat(item.price);
+      if (Number.isFinite(p)) next[item.symbol] = p;
+    }
+    if (Object.keys(next).length === 0) return;
+    latestPrices = next;
+    const payload = JSON.stringify({ type: 'prices', prices: latestPrices });
+    for (const client of wss.clients) {
+      if (client.readyState === 1) client.send(payload);
+    }
+  } catch {}
+}
+setInterval(pollAndBroadcastPrices, 2000);
+
 const wss = new WebSocketServer({ server });
 
 wss.on('connection', (ws) => {
@@ -115,6 +140,28 @@ wss.on('connection', (ws) => {
         if (!rooms.has(roomId)) rooms.set(roomId, new Set());
         rooms.get(roomId).add(ws);
         ws.send(JSON.stringify({ type: 'joined', gameId: roomId, peers: rooms.get(roomId).size }));
+        if (Object.keys(latestPrices).length > 0) {
+          ws.send(JSON.stringify({ type: 'prices', prices: latestPrices }));
+        } else {
+          pollAndBroadcastPrices();
+        }
+        return;
+      }
+
+      // Broadcast "player is thinking..." status to peers in the room
+      if (msg.type === 'thinking' && currentRoom && msg.address) {
+        const room = rooms.get(currentRoom);
+        if (!room) return;
+        const payload = JSON.stringify({
+          type: 'thinking',
+          address: String(msg.address).toLowerCase(),
+          action: msg.action ? String(msg.action) : '',
+        });
+        for (const peer of room) {
+          if (peer !== ws && peer.readyState === 1) {
+            peer.send(payload);
+          }
+        }
         return;
       }
 

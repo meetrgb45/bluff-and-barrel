@@ -12,25 +12,41 @@ const MAX_RECONNECT_DELAY = 10000;
 let _wsRef: WebSocket | null = null;
 
 export function wsNotify() {
-  // Always fire locally immediately — don't wait for WS round-trip
   window.dispatchEvent(new Event('state-changed'));
-  // Also notify peers if WS is up (best-effort, not required)
   if (_wsRef?.readyState === WebSocket.OPEN) {
     try { _wsRef.send(JSON.stringify({ type: 'stateChanged' })); } catch {}
   }
 }
 
-export function useWebSocket() {
-  const gameId = useGameStore((s) => s.gameId);
+export function wsThinking(address?: string | null, action = '') {
+  if (!address || _wsRef?.readyState !== WebSocket.OPEN) return;
+  try {
+    _wsRef.send(JSON.stringify({ type: 'thinking', address, action }));
+  } catch {}
+}
+
+export interface UseWebSocketOptions {
+  onStateChanged?: () => void;
+  onPrices?: (prices: Record<string, number>) => void;
+  onThinking?: (address: string, action: string) => void;
+}
+
+export function useWebSocket(customRoomId?: string | number | null, options?: UseWebSocketOptions) {
+  const storeGameId = useGameStore((s) => s.gameId);
+  const roomId = customRoomId !== undefined ? customRoomId : storeGameId;
+
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptsRef = useRef(0);
+  const optsRef = useRef(options);
+  optsRef.current = options;
 
   useEffect(() => {
-    if (gameId === null) return;
+    if (roomId === null || roomId === undefined) return;
+    let disposed = false;
 
     const connect = () => {
-      if (wsRef.current?.readyState === WebSocket.OPEN) return;
+      if (disposed || wsRef.current?.readyState === WebSocket.OPEN) return;
 
       try {
         const ws = new WebSocket(WS_URL);
@@ -39,23 +55,27 @@ export function useWebSocket() {
 
         ws.onopen = () => {
           attemptsRef.current = 0;
-          ws.send(JSON.stringify({ type: 'join', gameId }));
+          ws.send(JSON.stringify({ type: 'join', gameId: roomId }));
         };
 
         ws.onmessage = (e) => {
           try {
             const msg = JSON.parse(e.data);
-            // Peer notified us — trigger a poll
             if (msg.type === 'stateChanged') {
               window.dispatchEvent(new Event('state-changed'));
+              optsRef.current?.onStateChanged?.();
+            } else if (msg.type === 'prices' && msg.prices) {
+              optsRef.current?.onPrices?.(msg.prices);
+            } else if (msg.type === 'thinking' && msg.address) {
+              optsRef.current?.onThinking?.(String(msg.address).toLowerCase(), String(msg.action || ''));
             }
           } catch {}
         };
 
         ws.onclose = () => {
           wsRef.current = null;
-          _wsRef = null;
-          // Reconnect with backoff — but game still works without it
+          if (_wsRef === ws) _wsRef = null;
+          if (disposed) return;
           const delay = Math.min(1000 * 2 ** attemptsRef.current, MAX_RECONNECT_DELAY);
           attemptsRef.current++;
           reconnectRef.current = setTimeout(connect, delay);
@@ -63,19 +83,20 @@ export function useWebSocket() {
 
         ws.onerror = () => ws.close();
       } catch {
-        // WS server not available — that's fine, polling works standalone
+        // WS server not available — polling fallback handles standalone mode
       }
     };
 
     connect();
 
     return () => {
+      disposed = true;
       if (reconnectRef.current) clearTimeout(reconnectRef.current);
       wsRef.current?.close();
       wsRef.current = null;
       _wsRef = null;
     };
-  }, [gameId]);
+  }, [roomId]);
 
   const notifyStateChanged = useCallback(() => wsNotify(), []);
   return { notifyStateChanged };

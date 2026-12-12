@@ -11,7 +11,7 @@ import { useMyHand } from '../hooks/useMyHand';
 import { useChallenge } from '../hooks/useChallenge';
 import { useSpin } from '../hooks/useSpin';
 import { useAutoAction } from '../hooks/useAutoAction';
-import { useWebSocket, wsNotify } from '../hooks/useWebSocket';
+import { useWebSocket, wsNotify, wsThinking } from '../hooks/useWebSocket';
 import {
   GAME_ADDRESS, GAME_ABI,
   DEVIL_GAME_ADDRESS, DEVIL_GAME_ABI,
@@ -204,6 +204,7 @@ export default function GameRoom() {
   const [challengePhase, setChallengePhase] = useState<'accusation' | 'revealing' | 'verdict-lie' | 'verdict-valid' | null>(null);
   const [challengeAccuser, setChallengeAccuser] = useState(0);
   const [challengeAccused, setChallengeAccused] = useState(0);
+  const [thinkingMap, setThinkingMap] = useState<Record<string, string>>({});
   const prevStateRef = useRef(state);
 
   const { decryptHand } = useMyHand();
@@ -211,7 +212,16 @@ export default function GameRoom() {
   const { resolveSpin, spinning, outcome, clearOutcome, isMySpinTurn } = useSpin();
   useGameState();
   useAutoAction();
-  const { notifyStateChanged } = useWebSocket();
+  const { notifyStateChanged } = useWebSocket(undefined, {
+    onThinking: (addr, action) => {
+      setThinkingMap((prev) => {
+        const next = { ...prev };
+        if (action) next[addr] = action;
+        else delete next[addr];
+        return next;
+      });
+    },
+  });
 
   // Decrypt revealed card handles for ALL players (not just the accuser).
   // useGameState polls and dispatches 'reveal-handles-ready' when handles are found.
@@ -427,37 +437,44 @@ export default function GameRoom() {
   const playCards = async () => {
     if (selectedCards.length === 0) return;
     setError('');
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        if (mode === 'chaos') {
-          await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'playCard', args: [BigInt(id!), selectedCards[0]], gameId: Number(id!) });
-        } else {
-          await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'playCards', args: [BigInt(id!), selectedCards.map((i) => i)], gameId: Number(id!) });
+    wsThinking(address, 'playing cards...');
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          if (mode === 'chaos') {
+            await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'playCard', args: [BigInt(id!), selectedCards[0]], gameId: Number(id!) });
+          } else {
+            await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'playCards', args: [BigInt(id!), selectedCards.map((i) => i)], gameId: Number(id!) });
+          }
+          markCardsPlayed(selectedCards);
+          notifyStateChanged();
+          sounds.cardsFlip();
+          return;
+        } catch (e: any) {
+          const msg = e.shortMessage || e.message || '';
+          if (/user rejected|denied/i.test(msg)) { setError(''); return; }
+          if (/insufficient funds/i.test(msg)) { setError(formatTxError(e)); return; }
+          if (attempt < 2 && /gas|fee/i.test(msg)) {
+            await new Promise(r => setTimeout(r, 1500));
+            continue;
+          }
+          setError(formatTxError(e));
         }
-        markCardsPlayed(selectedCards);
-        notifyStateChanged();
-        sounds.cardsFlip();
-        return;
-      } catch (e: any) {
-        const msg = e.shortMessage || e.message || '';
-        if (/user rejected|denied/i.test(msg)) { setError(''); return; }
-        if (/insufficient funds/i.test(msg)) { setError(formatTxError(e)); return; }
-        if (attempt < 2 && /gas|fee/i.test(msg)) {
-          await new Promise(r => setTimeout(r, 1500));
-          continue;
-        }
-        setError(formatTxError(e));
       }
+    } finally {
+      wsThinking(address, '');
     }
   };
 
   const callLiar = async () => {
     setError('');
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'callLiar', args: [BigInt(id!)], gameId: Number(id!) });
-        notifyStateChanged();
-        sounds.liar();
+    wsThinking(address, 'calling LIAR...');
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await sendTx({ address: gameContractAddress, abi: gameAbi, functionName: 'callLiar', args: [BigInt(id!)], gameId: Number(id!) });
+          notifyStateChanged();
+          sounds.liar();
         return;
       } catch (e: any) {
         const msg = e.shortMessage || e.message || '';
@@ -468,7 +485,10 @@ export default function GameRoom() {
           continue;
         }
         setError(formatTxError(e));
+        }
       }
+    } finally {
+      wsThinking(address, '');
     }
   };
 
@@ -540,6 +560,11 @@ export default function GameRoom() {
                 <div className="chambers">
                   {Array.from({ length: 6 }, (_, j) => <div key={j} className={`chamber ${j < chambers ? 'safe' : ''}`} style={{ width: 10, height: 10 }} />)}
                 </div>
+              )}
+              {thinkingMap[p.addr?.toLowerCase()] && (
+                <span style={{ fontSize: '0.62rem', color: '#c9a84c', fontStyle: 'italic' }}>
+                  {thinkingMap[p.addr.toLowerCase()]}
+                </span>
               )}
             </div>
           );
