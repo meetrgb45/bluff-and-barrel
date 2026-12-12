@@ -16,8 +16,8 @@ const phases = [
     title: 'Market & Barrel',
     status: 'live',
     img: '/btc-market.png',
-    desc: '60-second live BTC, ETH & LINK prediction rounds paired with Russian Roulette. Lock encrypted UP/DOWN calls + $CBLUFF wagers, buy Shields or Bribe the Dealer, and settle via Chainlink Price Feeds.',
-    items: ['1-min BTC/ETH/LINK', '$CBLUFF (ERC-7984)', 'Shields & Bribes', 'Chainlink Oracle'],
+    desc: '60-second live BTC & ETH prediction rounds paired with Russian Roulette. Lock encrypted UP/DOWN calls + $CBLUFF wagers, buy Shields or Bribe the Dealer, and settle via Chainlink Price Feeds.',
+    items: ['1-min BTC & ETH', '$CBLUFF (ERC-7984)', 'Shields & Bribes', 'Chainlink Oracle'],
     cards: ['ace1', 'king1', 'back1'],
   },
   {

@@ -115,7 +115,7 @@ export default function Landing() {
               </div>
               <h3 style={{ fontSize: '1.3rem', color: '#22c55e', marginBottom: '0.4rem' }}>Market & Barrel</h3>
               <p style={{ fontSize: '0.75rem', color: '#8b7b5a', marginBottom: '0.5rem', lineHeight: 1.5 }}>
-                60-second live BTC/USD rounds. Lock encrypted UP/DOWN calls + $CBLUFF wagers, bluff the table, and settle via Pyth Pull Oracle.
+                60-second live BTC &amp; ETH rounds. Lock encrypted UP/DOWN calls + $CBLUFF wagers, bluff the table, and settle via Chainlink Oracle.
               </p>
               <p style={{ fontSize: '0.65rem', color: '#5a4a3a', marginBottom: '1rem', flex: 1 }}>2–4 players · $CBLUFF wagers · Shields &amp; Bribes</p>
               <button className="btn green" style={{ width: '100%', fontSize: '1rem', padding: '0.7rem' }} onClick={() => navigate('/market')}>

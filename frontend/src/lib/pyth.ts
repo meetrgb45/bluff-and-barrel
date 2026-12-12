@@ -2,10 +2,9 @@ import type { PublicClient } from 'viem';
 
 export const PYTH_BTC_USD_FEED_ID = '0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43';
 export const PYTH_ETH_USD_FEED_ID = '0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace';
-export const CHAINLINK_LINK_USD_FEED_ID = '0x8ac0c70fff57e9aefdf5edf44b51d62c2d433653cbb2cf5cc06bb115af04d221';
 
 export interface MarketFeed {
-  key: 'BTC' | 'ETH' | 'LINK';
+  key: 'BTC' | 'ETH';
   label: string;
   symbol: string;
   feedId: `0x${string}`;
@@ -15,7 +14,6 @@ export interface MarketFeed {
 export const MARKET_FEEDS: MarketFeed[] = [
   { key: 'BTC', label: 'BTC', symbol: 'BTC/USD', feedId: PYTH_BTC_USD_FEED_ID, binanceSymbol: 'BTCUSDT' },
   { key: 'ETH', label: 'ETH', symbol: 'ETH/USD', feedId: PYTH_ETH_USD_FEED_ID, binanceSymbol: 'ETHUSDT' },
-  { key: 'LINK', label: 'LINK', symbol: 'LINK/USD', feedId: CHAINLINK_LINK_USD_FEED_ID, binanceSymbol: 'LINKUSDT' },
 ];
 
 export function getMarketByFeedId(feedId?: string): MarketFeed {

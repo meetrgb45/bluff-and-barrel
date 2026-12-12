@@ -105,7 +105,7 @@ async function pollAndBroadcastPrices() {
   if (wss.clients.size === 0) return;
   try {
     const res = await fetch(
-      'https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22LINKUSDT%22%5D'
+      'https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22%5D'
     );
     if (!res.ok) return;
     const arr = await res.json();

@@ -27,9 +27,9 @@
         ├──────────────────┐                  │ POST /relay/forward
         ▼                  ▼                  ▼
 ┌──────────────┐  ┌──────────────────┐  ┌─────────────────────┐  ┌──────────┐
-│  Eth Sepolia │◄─┤ BluffForwarder   │◄─┤ ws-server (Node.js) │  │PythHermes│
-│  (contracts) │  │ (ERC2771Forward) │  │ WS + Bots + Relayer │  │(BTC/USD  │
-└──────┬───────┘  └──────────────────┘  └─────────────────────┘  │  VAA)    │
+│  Eth Sepolia │◄─┤ BluffForwarder   │◄─┤ ws-server (Node.js) │  │Chainlink │
+│  (contracts) │  │ (ERC2771Forward) │  │ WS + Bots + Relayer │  │(BTC & ETH│
+└──────┬───────┘  └──────────────────┘  └─────────────────────┘  │  Feeds)  │
        │                                                         └──────────┘
        ▼
 ┌──────────────┐
@@ -55,14 +55,14 @@
 │LiarsBarGame  │ │LiarsBarDevil │ │LiarsBarChaos │ │MarketBarrelGame  │
 │  (Basic)     │ │Game          │ │Game          │ │ (1-Min Market)   │
 │ + $CBLUFF    │ │ + MultiSpin  │ │ + Targeting  │ │ + euint8/euint64 │
-│ + ERC2771    │ │ + ERC2771    │ │ + ERC2771    │ │ + ERC2771 + Pyth │
+│ + ERC2771    │ │ + ERC2771    │ │ + ERC2771    │ │ + ERC2771+Feeds  │
 └──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
        │                │                │                  │
        ▼                ▼                ▼                  ▼
 ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
 │LiarsBarDeck  │ │LiarsBarDevil │ │LiarsBarChaos │ │CBluffChips       │
 │ 20 cards:    │ │Deck          │ │Deck          │ │(ERC-7984+ERC2771)│
-│ 6A+6K+6Q+2J  │ │ 5T+1D+6+6+2J │ │ 5K+5Q+1M+1C  │ │+ PythPriceOracle │
+│ 6A+6K+6Q+2J  │ │ 5T+1D+6+6+2J │ │ 5K+5Q+1M+1C  │ │+ChainlinkOracle  │
 └──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
        └────────────────┴────────────────┴──────────────────┘
                                    │
