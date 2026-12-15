@@ -61,6 +61,7 @@ export default function Lobby() {
   const [error, setError] = useState('');
   const [showRules, setShowRules] = useState(false);
   const [inviteStake, setInviteStake] = useState<string | null>(null);
+  const [inviteToken, setInviteToken] = useState<'USDC' | '$CBLUFF'>('USDC');
 
   const isInvite = !!searchParams.get('join');
   const modeContract = MODE_CONFIG[mode];
@@ -75,14 +76,25 @@ export default function Lobby() {
     authorizeOperator,
   } = useCBluffChips(modeContract.address);
 
-  // Read stake for invite link
+  // Read stake + token type for invite link
   useEffect(() => {
     if (!isInvite || !publicClient || !joinId) return;
-    publicClient.readContract({
-      address: modeContract.address, abi: modeContract.abi, functionName: 'getStakeAmount', args: [BigInt(joinId)],
-    }).then((s: any) => setInviteStake(Number(s) > 0 ? (Number(s) / 1e6).toString() : 'Free'))
+    Promise.all([
+      publicClient.readContract({
+        address: modeContract.address, abi: modeContract.abi, functionName: 'getStakeAmount', args: [BigInt(joinId)],
+      }),
+      mode === 'basic'
+        ? publicClient.readContract({
+            address: modeContract.address, abi: modeContract.abi, functionName: 'games', args: [BigInt(joinId)],
+          }).catch(() => null)
+        : Promise.resolve(null),
+    ])
+      .then(([s, g]: any) => {
+        setInviteStake(Number(s) > 0 ? (Number(s) / 1e6).toString() : 'Free');
+        setInviteToken(Array.isArray(g) && g[g.length - 1] ? '$CBLUFF' : 'USDC');
+      })
       .catch(() => setInviteStake(null));
-  }, [isInvite, publicClient, joinId, modeContract]);
+  }, [isInvite, publicClient, joinId, modeContract, mode]);
 
   const createGame = async () => {
     setLoading('Creating...'); setError('');
@@ -224,7 +236,7 @@ export default function Lobby() {
           {isInvite && (
             <div style={{ width: '100%', padding: '0.6rem', background: '#c9a84c15', border: '1px solid #c9a84c40', borderRadius: '0.3rem', textAlign: 'center' }}>
               <p style={{ fontSize: '0.8rem', color: '#dfd5b4', margin: 0 }}>You're invited to Table #{joinId}</p>
-              <p style={{ fontSize: '0.7rem', color: '#8b7b5a', margin: '0.2rem 0 0' }}>{MODE_CONFIG[mode].label} Mode {inviteStake ? `• Stake: ${inviteStake === 'Free' ? 'Free' : inviteStake + ' USDC'}` : ''}</p>
+              <p style={{ fontSize: '0.7rem', color: '#8b7b5a', margin: '0.2rem 0 0' }}>{MODE_CONFIG[mode].label} Mode {inviteStake ? `• Stake: ${inviteStake === 'Free' ? 'Free' : `${inviteStake} ${inviteToken}`}` : ''}</p>
             </div>
           )}
 

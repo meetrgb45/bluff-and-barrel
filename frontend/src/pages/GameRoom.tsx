@@ -126,6 +126,8 @@ export default function GameRoom() {
   const setGameId = useGameStore((s) => s.setGameId);
   const setGameMode = useGameStore((s) => s.setGameMode);
   const stakeAmount = useGameStore((s) => s.stakeAmount);
+  const useChips = useGameStore((s) => s.useChips);
+  const stakeTokenLabel = useChips ? '$CBLUFF' : 'USDC';
   const state = useGameStore((s) => s.state);
   const players = useGameStore((s) => s.players);
   const round = useGameStore((s) => s.round);
@@ -485,7 +487,7 @@ export default function GameRoom() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <span style={{ fontSize: '0.7rem', color: '#8b7b5a', letterSpacing: '0.1em' }}>TABLE #{id}</span>
           {mode !== 'basic' && <span style={{ fontSize: '0.55rem', padding: '0.1rem 0.4rem', borderRadius: '0.2rem', background: mode === 'devil' ? '#e9456030' : '#a855f730', color: mode === 'devil' ? '#e94560' : '#a855f7', border: `1px solid ${mode === 'devil' ? '#e94560' : '#a855f7'}` }}>{mode.toUpperCase()}</span>}
-          {stakeAmount > 0n && <span style={{ fontSize: '0.6rem', padding: '0.1rem 0.4rem', borderRadius: '0.2rem', background: '#22c55e20', color: '#22c55e', border: '1px solid #22c55e' }}>{Number(stakeAmount) / 1e6} USDC x4</span>}
+          {stakeAmount > 0n && <span style={{ fontSize: '0.6rem', padding: '0.1rem 0.4rem', borderRadius: '0.2rem', background: '#22c55e20', color: '#22c55e', border: '1px solid #22c55e' }}>{Number(stakeAmount) / 1e6} {stakeTokenLabel} ×{Math.max(1, players.filter(p => p.addr && p.addr !== '0x0000000000000000000000000000000000000000').length)}</span>}
         </div>
         {state !== 'WaitingForPlayers' && state !== 'GameOver' && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
@@ -696,7 +698,7 @@ export default function GameRoom() {
                   <div className="player-card" style={{ backgroundImage: `url(${winnerChar.img})`, width: 130, height: 130, boxShadow: '0 0 24px #c9a84c50' }} />
                   <span style={{ fontSize: '1.3rem', color: '#c9a84c', fontWeight: 700 }}>{winnerChar.name}</span>
                   {winnerPlayer && <span style={{ fontSize: '0.7rem', color: '#8b7b5a', fontFamily: 'monospace' }}>{shortenAddress(winnerPlayer.addr)}</span>}
-                  {stakeAmount > 0n && <span style={{ fontSize: '0.85rem', color: '#22c55e', marginTop: '0.3rem' }}>Won {Number(stakeAmount * 4n * 95n / 100n) / 1e6} USDC</span>}
+                  {stakeAmount > 0n && <span style={{ fontSize: '0.85rem', color: '#22c55e', marginTop: '0.3rem' }}>Won {Number(stakeAmount * BigInt(Math.max(1, players.filter(p => p.addr && p.addr !== '0x0000000000000000000000000000000000000000').length)) * 95n / 100n) / 1e6} {stakeTokenLabel}</span>}
                 </div>
               );
             })()}
@@ -729,7 +731,8 @@ export default function GameRoom() {
               <button className="btn" style={{ fontSize: '0.8rem', padding: '0.4rem 1rem' }} onClick={() => {
                 const winnerP = players.find(p => p.alive && p.addr !== '0x0000000000000000000000000000000000000000');
                 const winnerName = winnerP ? CHARACTERS[winnerP.characterId % CHARACTERS.length].name : 'Unknown';
-                const pot = stakeAmount > 0n ? `${Number(stakeAmount * 4n) / 1e6} USDC` : 'bragging rights';
+                const seated = BigInt(Math.max(1, players.filter(p => p.addr && p.addr !== '0x0000000000000000000000000000000000000000').length));
+                const pot = stakeAmount > 0n ? `${Number(stakeAmount * seated) / 1e6} ${stakeTokenLabel}` : 'bragging rights';
                 const text = `I just played Bluff and Barrel! ${winnerName} won ${pot} in ${mode} mode. On-chain deception powered by @zama_fhe fhEVM.`;
                 window.open(`https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(window.location.origin)}`, '_blank');
               }}>Share on X</button>

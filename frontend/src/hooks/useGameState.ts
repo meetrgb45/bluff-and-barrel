@@ -47,6 +47,7 @@ export function useGameState() {
   const setLastClaim = useGameStore((s) => s.setLastClaim);
   const setPendingSpinner = useGameStore((s) => s.setPendingSpinner);
   const setStakeAmount = useGameStore((s) => s.setStakeAmount);
+  const setUseChips = useGameStore((s) => s.setUseChips);
   const setChamberPointer = useGameStore((s) => s.setChamberPointer);
   const setChamberPointers = useGameStore((s) => s.setChamberPointers);
 
@@ -68,6 +69,7 @@ export function useGameState() {
           ptrRaw,
           spinnerRaw,
           stakeRaw,
+          gameDataRaw,
         ] = await Promise.all([
           publicClient.readContract({ address: contractAddress, abi, functionName: 'getGameState', args: [BigInt(gameId)] }),
           Promise.all([0, 1, 2, 3].map(i =>
@@ -81,6 +83,9 @@ export function useGameState() {
             ? publicClient.readContract({ address: contractAddress, abi, functionName: 'getPendingSpinner', args: [BigInt(gameId)] }).catch(() => null)
             : publicClient.readContract({ address: contractAddress, abi, functionName: 'getShooter', args: [BigInt(gameId)] }).catch(() => null),
           publicClient.readContract({ address: contractAddress, abi, functionName: 'getStakeAmount', args: [BigInt(gameId)] }).catch(() => null),
+          gameMode === 'basic'
+            ? publicClient.readContract({ address: contractAddress, abi, functionName: 'games', args: [BigInt(gameId)] }).catch(() => null)
+            : Promise.resolve(null),
         ]);
 
         const [state, round, targetCard, currentTurnIndex, aliveCount, winner] = gameStateRaw as [number, number, number, number, number, string];
@@ -102,6 +107,11 @@ export function useGameState() {
         if (ptrRaw !== null) setChamberPointer(Number(ptrRaw));
         if (spinnerRaw) setPendingSpinner(spinnerRaw as string);
         if (stakeRaw !== null) setStakeAmount(stakeRaw as bigint);
+        if (gameMode === 'basic' && Array.isArray(gameDataRaw)) {
+          setUseChips(Boolean(gameDataRaw[gameDataRaw.length - 1]));
+        } else {
+          setUseChips(false);
+        }
 
         // Fetch all players' chamber pointers in parallel (for opponent display)
         const validPlayers = players.filter(p => p.addr && p.addr !== '0x0000000000000000000000000000000000000000');
@@ -167,5 +177,5 @@ export function useGameState() {
       if (intervalRef.current) clearInterval(intervalRef.current);
       window.removeEventListener('state-changed', onStateChanged);
     };
-  }, [gameId, gameMode, publicClient, walletAddress, updateFromChain, setPlayers, setLastClaim, setChamberPointer, setChamberPointers, setPendingSpinner, setStakeAmount]);
+  }, [gameId, gameMode, publicClient, walletAddress, updateFromChain, setPlayers, setLastClaim, setChamberPointer, setChamberPointers, setPendingSpinner, setStakeAmount, setUseChips]);
 }

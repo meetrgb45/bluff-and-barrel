@@ -41,12 +41,14 @@ interface GameStore {
   pendingSpinner: string;
   revealedCards: number[];
   myCharacter: number;
-  stakeAmount: bigint; // index into CHARACTERS array
+  stakeAmount: bigint;
+  useChips: boolean;
   // Actions
   setGameId: (id: number | null) => void;
   setGameMode: (mode: 'basic' | 'devil' | 'chaos') => void;
   setMyCharacter: (idx: number) => void;
   setStakeAmount: (amount: bigint) => void;
+  setUseChips: (v: boolean) => void;
   setMyHand: (hand: (number | null)[]) => void;
   toggleCard: (index: number) => void;
   clearSelection: () => void;
@@ -86,6 +88,7 @@ export const useGameStore = create<GameStore>((set) => ({
   revealedCards: [],
   myCharacter: 0,
   stakeAmount: 0n,
+  useChips: false,
   isGuestMode: typeof window !== 'undefined' && localStorage.getItem('bluff_barrel_guest_active') === '1',
   setGuestMode: (v) => {
     if (typeof window !== 'undefined') {
@@ -98,6 +101,7 @@ export const useGameStore = create<GameStore>((set) => ({
   setGameMode: (mode) => set({ gameMode: mode }),
   setMyCharacter: (idx) => set({ myCharacter: idx }),
   setStakeAmount: (amount) => set({ stakeAmount: amount }),
+  setUseChips: (v) => set({ useChips: v }),
   setMyHand: (hand) => set({ myHand: hand }),
   toggleCard: (index) => set((s) => {
     if (s.playedCards.includes(index)) return s;
