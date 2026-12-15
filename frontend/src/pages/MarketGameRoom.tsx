@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { usePublicClient } from 'wagmi';
 import { useZamaSDK, useDecryptPublicValues } from '@zama-fhe/react-sdk';
 import { MARKET_BARREL_ADDRESS, MARKET_BARREL_ABI } from '../lib/contracts';
@@ -30,27 +30,29 @@ interface MarketPlayer {
 }
 
 function LiveSparkline({ prices, startPrice, symbol }: { prices: number[]; startPrice: number | null; symbol: string }) {
-  if (prices.length < 2) return <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8b7b5a', fontSize: '0.75rem' }}>Connecting live {symbol} feed...</div>;
+  if (prices.length < 2) return <div style={{ height: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8b7b5a', fontSize: '0.75rem' }}>Connecting live {symbol} feed...</div>;
   const all = startPrice ? [...prices, startPrice] : prices;
   const min = Math.min(...all);
   const max = Math.max(...all);
   const range = max - min || 1;
-  const w = 480, h = 90;
+  const w = 480, h = 100;
   const pts = prices.map((p, i) => {
     const x = (i / (prices.length - 1)) * w;
-    const y = h - ((p - min) / range) * (h - 12) - 6;
+    const y = h - ((p - min) / range) * (h - 16) - 8;
     return `${x},${y}`;
   }).join(' ');
+  const areaPts = `0,${h} ${pts} ${w},${h}`;
   const last = prices[prices.length - 1];
   const isUp = startPrice ? last >= startPrice : last >= prices[0];
   const color = isUp ? '#22c55e' : '#e94560';
-  const baselineY = startPrice ? h - ((startPrice - min) / range) * (h - 12) - 6 : null;
+  const baselineY = startPrice ? h - ((startPrice - min) / range) * (h - 16) - 8 : null;
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 90, display: 'block' }} preserveAspectRatio="none">
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 100, display: 'block' }} preserveAspectRatio="none">
       {baselineY !== null && (
-        <line x1={0} y1={baselineY} x2={w} y2={baselineY} stroke="#c9a84c" strokeDasharray="4 4" strokeWidth="1" opacity={0.6} />
+        <line x1={0} y1={baselineY} x2={w} y2={baselineY} stroke="#c9a84c" strokeDasharray="5 4" strokeWidth="1.5" opacity={0.85} />
       )}
+      <polygon points={areaPts} fill={color} opacity={0.1} />
       <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
@@ -58,12 +60,14 @@ function LiveSparkline({ prices, startPrice, symbol }: { prices: number[]; start
 
 export default function MarketGameRoom() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { address, isReady, isGuest, setGuestMode, sendTx } = useActivePlayer();
   const publicClient = usePublicClient();
   const walletSdk = useZamaSDK();
   const decryptPublic = useDecryptPublicValues();
   const myCharacter = useGameStore((s) => s.myCharacter);
+  const setMyCharacter = useGameStore((s) => s.setMyCharacter);
 
   const isContractDeployed = MARKET_BARREL_ADDRESS.toLowerCase() !== ZERO_ADDR;
   const {
@@ -77,8 +81,9 @@ export default function MarketGameRoom() {
     authorizeOperator,
   } = useCBluffChips(MARKET_BARREL_ADDRESS);
 
-  const [joinInput, setJoinInput] = useState('');
-  const [entryStakeInput, setEntryStakeInput] = useState('100');
+  const [joinInput, setJoinInput] = useState(searchParams.get('join') || '');
+  const [entryStakeInput, setEntryStakeInput] = useState('0');
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [selectedFeed, setSelectedFeed] = useState<MarketFeed>(MARKET_FEEDS[0]);
   const [gameFeed, setGameFeed] = useState<MarketFeed>(MARKET_FEEDS[0]);
   const [wagerPct, setWagerPct] = useState<number>(25); // 10, 25, 50, 100 (% of 250 MAX_ROUND_BET)
@@ -282,11 +287,34 @@ export default function MarketGameRoom() {
           )}
 
           {isContractDeployed && !isOperator && isReady && (
-            <button className="btn" style={{ width: '100%', fontSize: '0.85rem', padding: '0.5rem' }} disabled={!!chipsBusy}
-              onClick={() => authorizeOperator(MARKET_BARREL_ADDRESS).catch((e: any) => setError(formatTxError(e)))}>
-              {chipsBusy === 'Authorizing...' ? 'Authorizing...' : 'Authorize $CBLUFF Table (7 Days)'}
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+              <button className="btn" style={{ width: '100%', fontSize: '0.82rem', padding: '0.5rem' }} disabled={!!chipsBusy}
+                onClick={() => authorizeOperator(MARKET_BARREL_ADDRESS).catch((e: any) => setError(formatTxError(e)))}>
+                {chipsBusy === 'Authorizing...' ? 'Enabling...' : 'Enable $CBLUFF Bets (1-Time, 7 Days)'}
+              </button>
+              <span style={{ fontSize: '0.65rem', color: '#5a4a3a', textAlign: 'center' }}>
+                Allows this table to hold your $CBLUFF entry &amp; round bets with zero extra popups.
+              </span>
+            </div>
           )}
+
+          {/* Character carousel */}
+          <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}>
+            <button onClick={() => setMyCharacter((myCharacter - 1 + CHARACTERS.length) % CHARACTERS.length)} style={{ width: 34, height: 34, borderRadius: '50%', background: '#2a1a0a', color: '#dfd5b4', fontSize: '1.1rem', cursor: 'pointer' }}>&lt;</button>
+            <div style={{ width: 52, height: 52, borderRadius: '0.3rem', overflow: 'hidden', opacity: 0.4, filter: 'blur(1px)', flexShrink: 0 }}>
+              <img src={CHARACTERS[(myCharacter - 1 + CHARACTERS.length) % CHARACTERS.length].img} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem' }}>
+              <div style={{ width: 78, height: 78, borderRadius: '0.4rem', overflow: 'hidden', boxShadow: '0 0 12px #c9a84c40' }}>
+                <img src={CHARACTERS[myCharacter].img} alt={CHARACTERS[myCharacter].name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              </div>
+              <span style={{ fontSize: '0.78rem', color: '#2a1a0a', fontWeight: 700 }}>{CHARACTERS[myCharacter].name}</span>
+            </div>
+            <div style={{ width: 52, height: 52, borderRadius: '0.3rem', overflow: 'hidden', opacity: 0.4, filter: 'blur(1px)', flexShrink: 0 }}>
+              <img src={CHARACTERS[(myCharacter + 1) % CHARACTERS.length].img} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </div>
+            <button onClick={() => setMyCharacter((myCharacter + 1) % CHARACTERS.length)} style={{ width: 34, height: 34, borderRadius: '50%', background: '#2a1a0a', color: '#dfd5b4', fontSize: '1.1rem', cursor: 'pointer' }}>&gt;</button>
+          </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span style={{ fontSize: '0.75rem', color: '#39361a', whiteSpace: 'nowrap' }}>Market</span>
@@ -305,9 +333,9 @@ export default function MarketGameRoom() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <span style={{ fontSize: '0.75rem', color: '#39361a', whiteSpace: 'nowrap' }}>Entry ($CBLUFF)</span>
-            <input value={entryStakeInput} onChange={(e) => setEntryStakeInput(e.target.value)}
-              style={{ flex: 1, padding: '0.5rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff', fontSize: '0.9rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset' }} />
+            <span style={{ fontSize: '0.75rem', color: '#39361a', whiteSpace: 'nowrap' }}>Table Stake ($CBLUFF)</span>
+            <input value={entryStakeInput} onChange={(e) => setEntryStakeInput(e.target.value)} placeholder="0 = Free"
+              style={{ flex: 1, padding: '0.45rem 0.8rem', borderRadius: '0.3rem', background: '#3b260031', color: '#fff', fontSize: '0.9rem', boxShadow: '0 0 2px #85733f, 0 2px 8px #514522 inset' }} />
           </div>
 
           <button className="btn green" style={{ fontSize: '1.1rem', padding: '0.65rem' }} disabled={!isContractDeployed || !isReady || !!loading} onClick={() => runTx('Creating...', async () => {
@@ -352,8 +380,41 @@ export default function MarketGameRoom() {
   const myPlayer = players.find((p) => p.addr.toLowerCase() === address?.toLowerCase());
   const isHost = players[0]?.addr?.toLowerCase() === address?.toLowerCase();
   const secsLeft = Math.max(0, roundEndTime - nowSec);
+  const canSettleNow = roundEndTime > 0 && nowSec >= roundEndTime + 2; // 2s buffer for Sepolia block.timestamp
+  const roundClosing = (stateName === 'Locking' || stateName === 'Bluffing') && secsLeft <= 4;
   const maxRoundBet = 250; // $CBLUFF
   const wagerDisplay = Math.max(10, Math.round((maxRoundBet * wagerPct) / 100));
+  const priceDelta = startPrice && marketPrice ? marketPrice - startPrice : null;
+
+  const phaseHint =
+    stateName === 'WaitingForPlayers'
+      ? !myPlayer
+        ? 'Join this table below to play!'
+        : players.length < 2
+          ? 'Share the invite link — need at least 2 players to start.'
+          : isHost
+            ? 'Ready! Click Start 1-Min Market to lock the Target Price.'
+            : 'Waiting for the host to start the 1-min round...'
+      : stateName === 'Locking' || stateName === 'Bluffing'
+        ? secsLeft === 0
+          ? '60s Candle finished! Anyone can click Settle 60s Candle below.'
+          : !myPlayer?.locked
+            ? `Step 1: Pick ▲ UP or ▼ DOWN vs Target ($${startPrice?.toLocaleString() ?? '...'}), then Lock your secret bet.`
+            : !myPlayer?.hasClaimed
+              ? 'Step 2: Secret bet locked! Claim ▲ UP or ▼ DOWN publicly (tell the truth or bluff!).'
+              : 'Step 3: If an opponent claimed, click CALL LIAR! on them before the timer hits 0s—or wait to Settle.'
+        : stateName === 'Settling'
+          ? 'A LIAR challenge happened! Reveal & verify the accused player’s encrypted bet via Zama KMS.'
+          : stateName === 'Spinning'
+            ? 'Revolver time! The loser of the challenge must pull the trigger.'
+            : 'Match complete!';
+
+  const copyInvite = () => {
+    const url = `${window.location.origin}/market/${id}`;
+    navigator.clipboard.writeText(url);
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 2000);
+  };
 
   return (
     <div style={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -404,12 +465,13 @@ export default function MarketGameRoom() {
                 {p.hasShield && <span style={{ color: '#c9a84c' }}>[Shield]</span>}
                 {p.hasClaimed && (
                   <span style={{ color: p.publicClaim === 1 ? '#5fcc5f' : '#e94560', fontWeight: 700 }}>
-                    {p.publicClaim === 1 ? '▲ BULL' : '▼ BEAR'}
+                    {p.publicClaim === 1 ? 'Claimed ▲ UP' : 'Claimed ▼ DOWN'}
                   </span>
                 )}
               </div>
-              {canChallenge && (
+              {canChallenge && !roundClosing && (
                 <button className="btn red" style={{ fontSize: '0.7rem', padding: '0.25rem 0.7rem' }} disabled={!!loading}
+                  title="Challenge if you think their secret bet was the opposite"
                   onClick={() => runTx('Calling LIAR...', () => sendTx({
                     address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
                     functionName: 'callLiar', args: [BigInt(id), p.addr as `0x${string}`], gameId: Number(id),
@@ -423,39 +485,80 @@ export default function MarketGameRoom() {
       </div>
 
       {/* Center Chart & Phase Controls */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '0 1.5rem', gap: '0.8rem' }}>
-        <div style={{ width: '100%', maxWidth: 520, padding: '0.8rem', borderRadius: '0.6rem', background: 'rgba(201,168,76,0.05)', border: '1px solid #3a2a1a' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: '#8b7b5a', marginBottom: '0.4rem' }}>
-            <span>Start: {startPrice ? `$${startPrice.toLocaleString()}` : 'Waiting'}</span>
-            <span>{challenger !== ZERO_ADDR ? `🔥 Challenge: ${shortenAddress(challenger)} vs ${shortenAddress(accused)}` : '1-Min Live Candle'}</span>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '0 1.5rem', gap: '0.75rem' }}>
+        {/* Plain-English Phase Guide */}
+        <div style={{ width: '100%', maxWidth: 540, textAlign: 'center', padding: '0.4rem 0.8rem', borderRadius: '0.4rem', background: 'rgba(201,168,76,0.12)', border: '1px solid rgba(201,168,76,0.35)', fontSize: '0.76rem', color: '#fff7db' }}>
+          {phaseHint}
+        </div>
+
+        {/* Cardboard Price Chart */}
+        <div className="paperboard-panel" style={{ width: '100%', maxWidth: 540, padding: '0.9rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem' }}>
+              <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#2a1a0a' }}>{activeMarket.symbol}</span>
+              <span style={{ fontSize: '1.05rem', fontWeight: 700, fontFamily: 'monospace', color: '#2a1a0a' }}>
+                {marketPrice ? `$${marketPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '...'}
+              </span>
+              {priceDelta !== null && (
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, fontFamily: 'monospace', color: priceDelta >= 0 ? '#166534' : '#991b1b' }}>
+                  {priceDelta >= 0 ? `▲ +$${priceDelta.toFixed(2)} (UP)` : `▼ -$${Math.abs(priceDelta).toFixed(2)} (DOWN)`}
+                </span>
+              )}
+            </div>
+            <span style={{ fontSize: '0.72rem', color: '#39361a', fontWeight: 600 }}>
+              {startPrice ? `Target: $${startPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Target sets on Start'}
+            </span>
           </div>
-          <LiveSparkline prices={priceHistory} startPrice={startPrice} symbol={activeMarket.symbol} />
+
+          <div style={{ borderRadius: '0.45rem', background: '#1a110d', padding: '0.35rem 0.4rem', border: '1px solid #5a4a3a' }}>
+            <LiveSparkline prices={priceHistory} startPrice={startPrice} symbol={activeMarket.symbol} />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.66rem', color: '#5a4a3a' }}>
+            <span>Dashed gold line = Target Price (Round Start)</span>
+            <span>{challenger !== ZERO_ADDR ? `Challenge: ${shortenAddress(challenger)} vs ${shortenAddress(accused)}` : '60s Chainlink Settlement'}</span>
+          </div>
         </div>
 
         {stateName === 'WaitingForPlayers' && (
-          <div style={{ textAlign: 'center' }}>
-            <p style={{ color: '#c9a84c', fontSize: '0.9rem' }}>Waiting for players ({players.length}/4)...</p>
-            {isHost && players.length >= 2 && (
-              <button className="btn green" disabled={!!loading} onClick={() => runTx('Starting...', async () => {
-                const { updateData, fee } = await getPythPriceUpdate(publicClient!, activeMarket.feedId);
-                return sendTx({
-                  address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
-                  functionName: 'startGame', args: [BigInt(id), updateData], value: fee, gameId: Number(id),
-                });
-              })}>Start 1-Min Market</button>
-            )}
+          <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '0.6rem', alignItems: 'center' }}>
+            <p style={{ color: '#c9a84c', fontSize: '0.9rem', margin: 0 }}>Waiting for players ({players.length}/4)...</p>
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button className="btn" style={{ fontSize: '0.8rem', padding: '0.45rem 1rem' }} onClick={copyInvite}>
+                {copiedInvite ? 'Copied Invite Link!' : 'Copy Invite Link'}
+              </button>
+              {!myPlayer && (
+                !isReady ? (
+                  <button className="btn green" onClick={() => setGuestMode(true)}>Play as Guest to Join</button>
+                ) : (
+                  <button className="btn green" disabled={!!loading} onClick={() => runTx('Joining...', () => sendTx({
+                    address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                    functionName: 'joinGame', args: [BigInt(id), myCharacter], gameId: Number(id),
+                  }))}>Sit Down (Join Table #{id})</button>
+                )
+              )}
+              {isHost && players.length >= 2 && (
+                <button className="btn green" disabled={!!loading} onClick={() => runTx('Starting...', async () => {
+                  const { updateData, fee } = await getPythPriceUpdate(publicClient!, activeMarket.feedId);
+                  return sendTx({
+                    address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
+                    functionName: 'startGame', args: [BigInt(id), updateData], value: fee, gameId: Number(id),
+                  });
+                })}>Start 1-Min Market</button>
+              )}
+            </div>
           </div>
         )}
 
         {(stateName === 'Locking' || stateName === 'Bluffing') && secsLeft === 0 && (
-          <button className="btn green" disabled={!!loading} onClick={() => runTx('Settling candle...', async () => {
+          <button className="btn green" disabled={!!loading || !canSettleNow} onClick={() => runTx('Settling candle...', async () => {
             const { updateData, fee } = await getPythPriceUpdate(publicClient!, activeMarket.feedId);
             return sendTx({
               address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,
               functionName: 'settleMarketRound', args: [BigInt(id), updateData], value: fee, gameId: Number(id),
             });
           })}>
-            {loading || 'Settle 60s Candle'}
+            {loading || (!canSettleNow ? 'Confirming 60s block...' : 'Settle 60s Candle')}
           </button>
         )}
 
@@ -521,16 +624,26 @@ export default function MarketGameRoom() {
             <button className="btn green" onClick={() => navigate('/market')}>Play Again</button>
           </div>
         )}
+
+        {error && (
+          <div style={{ maxWidth: 520, padding: '0.45rem 0.8rem', background: 'rgba(139,26,26,0.25)', border: '1px solid #8b1a1a', borderRadius: '0.35rem', fontSize: '0.7rem', color: '#ffb4ab', textAlign: 'center' }}>
+            {error}
+          </div>
+        )}
       </div>
 
       {/* Bottom Player Controls */}
       {myPlayer?.alive && (stateName === 'Locking' || stateName === 'Bluffing') && (
         <div style={{ padding: '0.9rem 1.5rem', borderTop: '1px solid #3a2a1a', background: 'rgba(0,0,0,0.6)', display: 'flex', flexDirection: 'column', gap: '0.6rem', alignItems: 'center' }}>
-          {!myPlayer.locked ? (
+          {roundClosing ? (
+            <span style={{ fontSize: '0.8rem', color: '#c9a84c' }}>
+              {secsLeft > 0 ? `Candle closing in ${secsLeft}s — bets locked for settlement` : 'Candle closed — click Settle 60s Candle above'}
+            </span>
+          ) : !myPlayer.locked ? (
             <>
               <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-                <button className={`btn ${selectedDir === 1 ? 'green' : ''}`} style={{ opacity: selectedDir === 1 ? 1 : 0.5 }} onClick={() => setSelectedDir(1)}>▲ BULL</button>
-                <button className={`btn ${selectedDir === 0 ? 'red' : ''}`} style={{ opacity: selectedDir === 0 ? 1 : 0.5 }} onClick={() => setSelectedDir(0)}>▼ BEAR</button>
+                <button className={`btn ${selectedDir === 1 ? 'green' : ''}`} style={{ opacity: selectedDir === 1 ? 1 : 0.5 }} onClick={() => setSelectedDir(1)}>▲ UP (Higher)</button>
+                <button className={`btn ${selectedDir === 0 ? 'red' : ''}`} style={{ opacity: selectedDir === 0 ? 1 : 0.5 }} onClick={() => setSelectedDir(0)}>▼ DOWN (Lower)</button>
                 {[10, 25, 50, 100].map((pct) => (
                   <button key={pct} className={`btn ${wagerPct === pct ? 'green' : ''}`} style={{ fontSize: '0.75rem', padding: '0.35rem 0.65rem', opacity: wagerPct === pct ? 1 : 0.65 }} onClick={() => setWagerPct(pct)}>
                     {pct === 100 ? 'MAX' : `${pct}%`}
@@ -554,30 +667,29 @@ export default function MarketGameRoom() {
                     gameId: Number(id),
                   });
                 })}>
-                  {loading || `🔒 Lock ${wagerDisplay} $CBLUFF`}
+                  {loading || `Lock ${wagerDisplay} $CBLUFF`}
                 </button>
               </div>
             </>
           ) : (
             <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.75rem', color: '#abcfb8' }}>🔒 Locked</span>
+              <span style={{ fontSize: '0.75rem', color: '#abcfb8' }}>Secret Bet Locked — Now Bluff or Tell Truth:</span>
               <button className="btn green" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
-                onClick={() => runTx('Claiming BULL...', () => sendTx({
+                onClick={() => runTx('Claiming UP...', () => sendTx({
                   address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 1], gameId: Number(id),
-                }))}>Claim ▲ BULL</button>
+                }))}>Claim ▲ UP</button>
               <button className="btn red" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
-                onClick={() => runTx('Claiming BEAR...', () => sendTx({
+                onClick={() => runTx('Claiming DOWN...', () => sendTx({
                   address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'makeClaim', args: [BigInt(id), 0], gameId: Number(id),
-                }))}>Claim ▼ BEAR</button>
+                }))}>Claim ▼ DOWN</button>
               {!myPlayer.hasShield && (
                 <button className="btn" style={{ fontSize: '0.75rem', padding: '0.4rem 0.9rem' }} disabled={!!loading}
                   onClick={() => runTx('Buying Shield...', () => sendTx({
                     address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI, functionName: 'buyShield', args: [BigInt(id)], gameId: Number(id),
-                  }))}>Buy Shield (300)</button>
+                  }))}>Buy Shield (300 $CBLUFF)</button>
               )}
             </div>
           )}
-          {error && <p style={{ fontSize: '0.7rem', color: '#ffb4ab', margin: 0 }}>{error}</p>}
         </div>
       )}
     </div>
