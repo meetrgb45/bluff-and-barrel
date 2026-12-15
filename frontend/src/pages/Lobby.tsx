@@ -241,14 +241,6 @@ export default function Lobby() {
 
           {!isReady ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', width: '100%' }}>
-              <button className="btn green" style={{ width: '100%', padding: '0.75rem', fontSize: '1.05rem' }} onClick={() => { disconnect(); setGuestMode(true); }}>
-                Play as Guest (No Wallet · 0 ETH)
-              </button>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', width: '100%' }}>
-                <div style={{ flex: 1, height: 1, background: '#8b7b5a40' }} />
-                <span style={{ color: '#39361a', fontSize: '0.65rem' }}>OR WALLET (USDC / $CBLUFF)</span>
-                <div style={{ flex: 1, height: 1, background: '#8b7b5a40' }} />
-              </div>
               {connectors.map((connector) => (
                 <button key={connector.uid} className="btn" style={{ width: '100%', padding: '0.6rem', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
                   onClick={() => { setGuestMode(false); connect({ connector }); }}>

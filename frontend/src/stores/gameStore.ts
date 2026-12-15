@@ -89,13 +89,10 @@ export const useGameStore = create<GameStore>((set) => ({
   myCharacter: 0,
   stakeAmount: 0n,
   useChips: false,
-  isGuestMode: typeof window !== 'undefined' && localStorage.getItem('bluff_barrel_guest_active') === '1',
-  setGuestMode: (v) => {
-    if (typeof window !== 'undefined') {
-      if (v) localStorage.setItem('bluff_barrel_guest_active', '1');
-      else localStorage.removeItem('bluff_barrel_guest_active');
-    }
-    set({ isGuestMode: v });
+  isGuestMode: false,
+  setGuestMode: () => {
+    if (typeof window !== 'undefined') localStorage.removeItem('bluff_barrel_guest_active');
+    set({ isGuestMode: false });
   },
   setGameId: (id) => set({ gameId: id }),
   setGameMode: (mode) => set({ gameMode: mode }),

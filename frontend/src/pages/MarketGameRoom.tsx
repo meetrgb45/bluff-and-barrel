@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { usePublicClient } from 'wagmi';
+import { usePublicClient, useConnect } from 'wagmi';
 import { useZamaSDK, useDecryptPublicValues } from '@zama-fhe/react-sdk';
 import { MARKET_BARREL_ADDRESS, MARKET_BARREL_ABI } from '../lib/contracts';
 import { MARKET_FEEDS, getMarketByFeedId, fetchMarketPrice, getPythPriceUpdate, type MarketFeed } from '../lib/pyth';
@@ -62,7 +62,8 @@ export default function MarketGameRoom() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { address, isReady, isGuest, setGuestMode, sendTx } = useActivePlayer();
+  const { address, isReady, isGuest, sendTx } = useActivePlayer();
+  const { connectors, connect } = useConnect();
   const publicClient = usePublicClient();
   const walletSdk = useZamaSDK();
   const decryptPublic = useDecryptPublicValues();
@@ -267,9 +268,15 @@ export default function MarketGameRoom() {
           )}
 
           {!isReady && (
-            <button className="btn green" style={{ width: '100%', padding: '0.7rem', fontSize: '1rem' }} onClick={() => setGuestMode(true)}>
-              Play as Guest (No Wallet · 0 ETH)
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', width: '100%' }}>
+              {connectors.map((connector) => (
+                <button key={connector.uid} className="btn" style={{ width: '100%', padding: '0.55rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                  onClick={() => connect({ connector })}>
+                  {connector.icon && <img src={connector.icon} alt="" style={{ width: 18, height: 18, borderRadius: '0.2rem' }} />}
+                  Connect {connector.name}
+                </button>
+              ))}
+            </div>
           )}
 
           {isReady && chipsDeployed && (
@@ -529,7 +536,7 @@ export default function MarketGameRoom() {
               </button>
               {!myPlayer && (
                 !isReady ? (
-                  <button className="btn green" onClick={() => setGuestMode(true)}>Play as Guest to Join</button>
+                  <button className="btn green" onClick={() => connectors[0] && connect({ connector: connectors[0] })}>Connect Wallet to Join</button>
                 ) : (
                   <button className="btn green" disabled={!!loading} onClick={() => runTx('Joining...', () => sendTx({
                     address: MARKET_BARREL_ADDRESS, abi: MARKET_BARREL_ABI,

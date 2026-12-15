@@ -155,7 +155,6 @@ export default function GameRoom() {
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [addingBot, setAddingBot] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [muted, setMuted] = useState(isMuted());
   const [triggered, setTriggered] = useState(false);
@@ -343,26 +342,6 @@ export default function GameRoom() {
   const canStart = state === 'WaitingForPlayers' && isHost && playerCount >= 2;
   const hasClaimToChallenge = lastClaimant && lastClaimant !== '0x0000000000000000000000000000000000000000' && lastClaimant.toLowerCase() !== address?.toLowerCase();
   const hasCardsLeft = playedCards.length < (mode === 'chaos' ? 3 : 5);
-
-  const addBot = async () => {
-    setError('');
-    setAddingBot(true);
-    try {
-      const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
-      const httpUrl = wsUrl.replace(/^ws(s?):\/\//, 'http$1://');
-      const res = await fetch(`${httpUrl}/bots/fill`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode, gameId: Number(id), count: 1 }),
-      });
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'Bot server unavailable');
-      notifyStateChanged();
-    } catch (e: any) {
-      setError(e?.message || 'Could not add bot (set BOT_PRIVATE_KEYS on ws-server)');
-    }
-    setAddingBot(false);
-  };
 
   const startGame = async () => {
     setError(''); setLoading(true);
@@ -567,11 +546,6 @@ export default function GameRoom() {
               <button onClick={() => { const url = `${window.location.origin}/lobby?join=${id}&mode=${mode}`; navigator.clipboard.writeText(url); setError('Link copied!'); setTimeout(() => setError(''), 2000); }} className="btn" style={{ fontSize: '0.8rem', padding: '0.4rem 1.2rem' }}>
                 Copy Invite Link
               </button>
-              {isHost && playerCount < 4 && (
-                <button onClick={addBot} disabled={addingBot} className="btn" style={{ fontSize: '0.8rem', padding: '0.4rem 1.2rem' }}>
-                  {addingBot ? 'Adding Bot...' : 'Add Bot Opponent'}
-                </button>
-              )}
             </div>
           </div>
         )}
