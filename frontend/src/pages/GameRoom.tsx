@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { usePublicClient } from 'wagmi';
-import { useDecryptPublicValues, useZamaSDK } from '@zama-fhe/react-sdk';
-import { BTC_MARKET_ADDRESS, BTC_MARKET_ABI, fetchBtcPrice } from '../lib/btcMarket';
+import { useDecryptPublicValues } from '@zama-fhe/react-sdk';
 import { useActivePlayer } from '../hooks/useActivePlayer';
-import { getGuestZamaSDK } from '../lib/guestWallet';
 import { useGameStore } from '../stores/gameStore';
 import { useGameState } from '../hooks/useGameState';
 import { useMyHand } from '../hooks/useMyHand';
@@ -38,46 +36,17 @@ function getModeConfig(mode: GameMode) {
 
 // ─── Dealing progress indicator ─────────────────────────────────────────────
 function DealingProgress({ gameId, gameMode, round }: { gameId: number; gameMode: string; round: number }) {
-  const { address, isGuest, sendTx } = useActivePlayer();
-  const walletSdk = useZamaSDK();
+  const { sendTx } = useActivePlayer();
   const publicClient = usePublicClient();
   const [step, setStep] = useState(0); // 0 = unknown, 1-4 = players dealt
   const [showManualDeal, setShowManualDeal] = useState(false);
   const [dealingManual, setDealingManual] = useState(false);
-  const [btcPrice, setBtcPrice] = useState<number | null>(null);
-  const [btcBetStatus, setBtcBetStatus] = useState<string>('');
 
   useEffect(() => {
     setShowManualDeal(false);
-    setBtcBetStatus('');
     const fallbackTimer = setTimeout(() => setShowManualDeal(true), 15000);
-    fetchBtcPrice().then(p => { if (p) setBtcPrice(p); }).catch(() => {});
     return () => clearTimeout(fallbackTimer);
   }, [gameId, round]);
-
-  const placeDealingBtcBet = async (dir: 0 | 1) => {
-    const activeSdk = isGuest && publicClient ? getGuestZamaSDK(publicClient) : walletSdk;
-    if (!address || !publicClient || !activeSdk || btcBetStatus) return;
-    setBtcBetStatus(dir === 1 ? 'Locking ▲ UP...' : 'Locking ▼ DOWN...');
-    try {
-      const curRound = await publicClient.readContract({
-        address: BTC_MARKET_ADDRESS, abi: BTC_MARKET_ABI, functionName: 'getCurrentRound',
-      }) as bigint;
-      const { encryptedValues, inputProof } = await activeSdk.encrypt({
-        values: [{ type: 'euint8', value: BigInt(dir) }],
-        contractAddress: BTC_MARKET_ADDRESS,
-        userAddress: address,
-      });
-      await sendTx({
-        address: BTC_MARKET_ADDRESS, abi: BTC_MARKET_ABI,
-        functionName: 'placeBet',
-        args: [curRound, encryptedValues[0], inputProof],
-      });
-      setBtcBetStatus(dir === 1 ? '🔒 Locked ▲ UP!' : '🔒 Locked ▼ DOWN!');
-    } catch (e: any) {
-      setBtcBetStatus(e?.shortMessage || 'Round not open / no PTS');
-    }
-  };
 
   useEffect(() => {
     if (!publicClient) return;
@@ -142,19 +111,6 @@ function DealingProgress({ gameId, gameMode, round }: { gameId: number; gameMode
           {dealingManual ? 'Dealing...' : 'Deal Next Player'}
         </button>
       )}
-      <div style={{ marginTop: '1.2rem', padding: '0.75rem 1rem', borderRadius: '0.5rem', background: 'rgba(201,168,76,0.08)', border: '1px solid rgba(201,168,76,0.25)', maxWidth: 320, marginInline: 'auto' }}>
-        <p style={{ fontSize: '0.7rem', color: '#c9a84c', margin: '0 0 0.35rem' }}>
-          ⚡ Dealing-Window BTC 1-Min Market {btcPrice ? `· $${btcPrice.toLocaleString()}` : ''}
-        </p>
-        {btcBetStatus ? (
-          <p style={{ fontSize: '0.7rem', color: '#abcfb8', margin: 0 }}>{btcBetStatus}</p>
-        ) : (
-          <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
-            <button className="btn green" style={{ flex: 1, fontSize: '0.7rem', padding: '0.35rem' }} onClick={() => placeDealingBtcBet(1)}>▲ UP</button>
-            <button className="btn red" style={{ flex: 1, fontSize: '0.7rem', padding: '0.35rem' }} onClick={() => placeDealingBtcBet(0)}>▼ DOWN</button>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
